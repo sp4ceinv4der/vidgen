@@ -1,0 +1,167 @@
+{
+  "prices": [
+    {
+      "provider": "xai",
+      "model": "grok-imagine-video-1.5-lite",
+      "unit": "second",
+      "price": 0.02,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://docs.x.ai/developers/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "fake",
+      "model": "fake-fast",
+      "unit": "second",
+      "price": 0.05,
+      "resolution": "720p",
+      "currency": "USD",
+      "effectiveDate": "2026-01-01",
+      "source": "invented value for the simulated provider",
+      "verifiedOn": "2026-01-01"
+    },
+    {
+      "provider": "fake",
+      "model": "fake-quality",
+      "unit": "second",
+      "price": 0.2,
+      "resolution": "720p",
+      "currency": "USD",
+      "effectiveDate": "2026-01-01",
+      "source": "invented value for the simulated provider",
+      "verifiedOn": "2026-01-01"
+    },
+    {
+      "provider": "fake",
+      "model": "fake-quality",
+      "unit": "second",
+      "price": 0.35,
+      "resolution": "1080p",
+      "currency": "USD",
+      "effectiveDate": "2026-01-01",
+      "source": "invented value for the simulated provider",
+      "verifiedOn": "2026-01-01"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "unit": "input_mtok",
+      "price": 4,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "unit": "output_mtok",
+      "price": 20,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "unit": "cache_read_mtok",
+      "price": 0.2,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "unit": "cache_write_mtok",
+      "price": 5,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "unit": "input_mtok",
+      "price": 2,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "unit": "output_mtok",
+      "price": 10,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "unit": "cache_read_mtok",
+      "price": 0.1,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "unit": "cache_write_mtok",
+      "price": 2.5,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "unit": "input_mtok",
+      "price": 5,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "unit": "output_mtok",
+      "price": 25,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "unit": "cache_read_mtok",
+      "price": 0.5,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "unit": "cache_write_mtok",
+      "price": 6.25,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-07"
+    }
+  ]
+}

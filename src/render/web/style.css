@@ -1,0 +1,102 @@
+/* Type scale and layout of the design system. Colours come from design.js as variables.
+   Grid: 1920x1080, side margin 120, top margin 90, footnote baseline 48 from the bottom. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+body { font-family: Inter, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+#stage.dark { background: var(--night); color: var(--paper); }
+#stage.accent { background: var(--signal); color: var(--paper); }
+#stage div { position: absolute; }
+.fill { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: visible; }
+.grain { inset: 0; mix-blend-mode: overlay; pointer-events: none; z-index: 50; }
+
+/* Typography */
+.display { font: 900 168px/1.02 DocSerif, serif; letter-spacing: -0.015em; }
+.h1 { font: 900 82px/1.08 DocSerif, serif; letter-spacing: -0.01em; }
+.h2 { font: 600 52px/1.18 DocSerif, serif; }
+.kicker { font: 700 27px/1 Inter; letter-spacing: 0.22em; text-transform: uppercase; color: var(--signal); }
+.dark .kicker { color: var(--highlight); }
+.accent .kicker { color: var(--ink); }
+.body { font: 500 36px/1.45 Inter; }
+.label { font: 700 27px/1.2 Inter; letter-spacing: 0.08em; text-transform: uppercase; }
+.number { font: 900 150px/1 Inter; letter-spacing: -0.04em; }
+.note { font: italic 600 32px/1.3 DocSerif, serif; }
+.footnote { left: 120px; bottom: 36px; font: 500 22px/1.4 Inter; color: var(--ink-soft); z-index: 20; }
+.dark .footnote { color: var(--mist); }
+
+.word { position: relative !important; display: inline-block; vertical-align: top; margin-right: 0.24em; }
+.word .clip { position: relative !important; display: inline-block; overflow: hidden; margin: -0.04em 0 -0.12em; padding: 0.04em 0.02em 0.12em; }
+.word .inner { position: relative !important; display: inline-block; }
+.word .mark { left: -0.06em; right: -0.06em; top: 0.05em; bottom: 0.02em; background: var(--highlight); transform-origin: left; }
+.word .mark.joined { right: -0.32em; }
+
+.header { left: 120px; top: 90px; z-index: 10; }
+.header .kicker, .header .h1 { position: relative !important; }
+.header .kicker { margin-bottom: 26px; }
+
+.picture { overflow: hidden; }
+.picture img { position: absolute; left: 0; top: 0; max-width: none; }
+.picture.sepia img { filter: grayscale(1) sepia(0.28) contrast(1.08); }
+.scrim { inset: 0; }
+
+/* title */
+.cover { left: 120px; width: 1500px; bottom: 190px; }
+.cover .kicker, .cover .display, .cover .body { position: relative !important; }
+.cover .kicker { margin-bottom: 30px; }
+.cover .body { margin-top: 36px; color: #dfe3e8; max-width: 1200px; }
+.footnotes { left: 120px; bottom: 36px; font: 500 22px/1.7 Inter; color: var(--mist); }
+
+/* photo */
+.slide { inset: 0; }
+.year { font: 900 250px/0.9 DocSerif, serif; letter-spacing: -0.02em; }
+.caption { font: 500 34px/1.4 Inter; }
+.credit { font: 500 20px/1.3 Inter; letter-spacing: 0.04em; color: var(--ink-soft); }
+.credit.over { color: rgba(255, 255, 255, 0.78); right: 40px; bottom: 36px; text-align: right; }
+.print { background: #fbf8f1; box-shadow: 0 30px 70px rgba(20, 16, 8, 0.35), 0 3px 10px rgba(20, 16, 8, 0.2); }
+
+/* map */
+.place { font: 700 28px/1 Inter; color: var(--ink); background: var(--paper); padding: 11px 16px 10px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.sea { font: italic 600 30px/1 DocSerif, serif; letter-spacing: 0.14em; color: rgba(233, 244, 246, 0.72); white-space: nowrap; }
+.country { font: 700 26px/1 Inter; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.route-tag { font: 700 26px/1 Inter; letter-spacing: 0.06em; text-transform: uppercase; padding: 10px 15px; white-space: nowrap; }
+.map-shade { inset: 0; background: linear-gradient(90deg, var(--night) 0%, var(--night) 31%, rgba(15, 21, 30, 0.75) 36%, rgba(15, 21, 30, 0) 43%); }
+.map-shade.column { right: auto; width: 840px; background: var(--night); box-shadow: 14px 0 44px rgba(0, 0, 0, 0.28); }
+.stat { left: 120px; bottom: 150px; width: 660px; }
+.stat div { position: relative !important; }
+.stat .number { color: var(--highlight); white-space: nowrap; }
+.stat .body { color: #dfe3e8; margin-top: 12px; }
+.legend { left: 120px; width: 600px; }
+.legend div { position: relative !important; }
+.legend .row { display: flex; align-items: center; gap: 20px; margin-bottom: 22px; }
+.legend .swatch { width: 70px; height: 9px; }
+.strip { left: 120px; width: 700px; }
+.strip .cell { top: 0; width: 88px; height: 112px; background: var(--night-soft); text-align: center; font: 900 40px/112px Inter; color: var(--mist); }
+.strip .label { top: 132px; left: 0; color: var(--mist); white-space: nowrap; }
+
+/* timeline */
+.big-year { left: 112px; top: 300px; font: 900 360px/1 DocSerif, serif; letter-spacing: -0.03em; }
+.event-text { left: 1030px; top: 390px; width: 760px; }
+.event-text div { position: relative !important; }
+.event-text .label { color: var(--signal); margin-bottom: 20px; }
+.tick-label { font: 700 24px/1 Inter; color: var(--mist); }
+
+/* bars, compare, counter */
+.bar-value { text-align: center; font: 900 84px/1 Inter; letter-spacing: -0.03em; }
+.bar-label { text-align: center; }
+.column-head { top: 330px; }
+.column-head div { position: relative !important; }
+.counter { left: 120px; top: 300px; width: 800px; }
+.counter div { position: relative !important; }
+.counter .number { font-size: 230px; color: var(--highlight); }
+
+/* section */
+.panel-title { left: 120px; }
+.gate-label { color: var(--ink-soft); white-space: nowrap; }
+
+/* statement and kinetic */
+.kinetic { left: 120px; width: 1560px; top: 0; height: 1080px; display: flex; flex-direction: column; justify-content: center; gap: 44px; }
+.kinetic > div { position: relative !important; }
+.figure { right: 120px; top: 250px; width: 620px; text-align: center; }
+.figure div { position: relative !important; }
+.figure .number { font-size: 420px; color: var(--highlight); }
+.detail { left: 120px; width: 940px; padding-left: 30px; border-left: 8px solid var(--signal); }

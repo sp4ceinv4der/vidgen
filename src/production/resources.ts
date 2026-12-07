@@ -1,0 +1,118 @@
+// Safeguards for long productions: disk, memory, parallelism and runaway renders.
+import { readdirSync, rmSync, statSync } from "node:fs";
+import { statfs } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { NonRetryableError } from "../jobs/worker.ts";
+import type { SceneRenderer } from "../render/renderer.ts";
+
+const GB = 2 ** 30;
+/** Generous size of encoded video, in bytes per pixel per frame (about 31 KB per 1080p frame). */
+const BYTES_PER_PIXEL = 0.015;
+
+const setting = (name: string, fallback: number) => {
+  const value = Number(process.env[name] || fallback);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number`);
+  return value;
+};
+
+export const estimateVideoBytes = (frames: number, width: number, height: number) =>
+  Math.round(frames * width * height * BYTES_PER_PIXEL);
+
+export async function freeDiskBytes(folder: string): Promise<number> {
+  const { bavail, bsize } = await statfs(folder);
+  return bavail * bsize;
+}
+
+/** Fails early, with an explanation, instead of part way through writing a file. */
+export async function requireDiskSpace(folder: string, bytes = 0): Promise<void> {
+  const reserve = setting("DOCUMENTARY_MIN_FREE_GB", 2) * GB;
+  const free = await freeDiskBytes(folder);
+  if (free < bytes + reserve) {
+    throw new NonRetryableError(
+      `Not enough disk space: ${(free / GB).toFixed(1)} GB free, about ${(bytes / GB).toFixed(1)} GB needed ` +
+        `plus a ${(reserve / GB).toFixed(1)} GB reserve (DOCUMENTARY_MIN_FREE_GB). Free space and run again.`,
+    );
+  }
+}
+
+/** Each parallel render is a browser and an encoder, using roughly 4 threads and 1 GB. */
+export function defaultConcurrency(): number {
+  const configured = setting("DOCUMENTARY_CONCURRENCY", 0);
+  if (configured >= 1) return Math.floor(configured);
+  return Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 4), Math.floor(os.totalmem() / (5 * GB))));
+}
+
+/**
+ * Whether there is room for an extra parallel step. macOS counts reclaimable memory as used,
+ * so its "free" figure cannot be used for this.
+ */
+export function hasMemoryForAnotherStep(): boolean {
+  if (process.platform === "darwin") return true;
+  return os.freemem() >= setting("DOCUMENTARY_MIN_FREE_MEMORY_GB", 1) * GB;
+}
+
+export function watchResources(intervalMs = 2_000) {
+  let peakRss = 0;
+  let lowestFree = Number.POSITIVE_INFINITY;
+  const sample = () => {
+    peakRss = Math.max(peakRss, process.memoryUsage.rss());
+    lowestFree = Math.min(lowestFree, os.freemem());
+  };
+  sample();
+  const timer = setInterval(sample, intervalMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    sample();
+    return { peakNodeBytes: peakRss, lowestFreeBytes: lowestFree };
+  };
+}
+
+/** Removes partial files left by processes that were killed. Recent ones may still be in use. */
+export function removeStalePartials(folders: string[], olderThanMs = 60 * 60_000): void {
+  for (const folder of folders) {
+    let names: string[];
+    try {
+      names = readdirSync(folder);
+    } catch {
+      continue;
+    }
+    for (const name of names.filter((n) => n.endsWith(".part"))) {
+      const file = path.join(folder, name);
+      try {
+        if (Date.now() - statSync(file).mtimeMs > olderThanMs) rmSync(file, { force: true });
+      } catch {
+        // Removed or finished by another process in the meantime.
+      }
+    }
+  }
+}
+
+/**
+ * Gives up on a render that takes far longer than it should, so one stuck page cannot hang a
+ * production. A page that never returns keeps its browser until the process exits.
+ */
+export function withTimeLimit(renderer: SceneRenderer, limitMs = (frames: number) => 600_000 + frames * 3_000): SceneRenderer {
+  return {
+    fingerprint: (visual) => renderer.fingerprint(visual),
+    async render(spec, destination, signal) {
+      const limit = limitMs(spec.frames);
+      const timeout = new AbortController();
+      let timer: NodeJS.Timeout | undefined;
+      const expired = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error(`Render timed out after ${Math.round(limit / 1000)}s (${spec.frames} frames)`);
+          timeout.abort(error);
+          reject(error);
+        }, limit);
+      });
+      try {
+        const both = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+        await Promise.race([renderer.render(spec, destination, both), expired]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}

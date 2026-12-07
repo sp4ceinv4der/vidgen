@@ -1,0 +1,28 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg --no-progress -y
+      - run: npm ci
+      - run: npx playwright install chromium
+      - uses: actions/cache@v4
+        with:
+          path: documentary-data/cache/models
+          key: kokoro-82m-fp32
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run cli -- doctor

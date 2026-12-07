@@ -1,0 +1,82 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import fastifyStatic from "@fastify/static";
+import Fastify from "fastify";
+import { ZodError } from "zod";
+import { ROOT_DIR } from "../paths.ts";
+import { API } from "./contract.ts";
+import { jobUpdatesAfter, lastEventId, projectSummaries } from "./queries.ts";
+import { settingsRoutes } from "./settings-routes.ts";
+import { scriptRoutes } from "./script-routes.ts";
+import type { ScriptDeps } from "../scriptwriting/engine.ts";
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const KEEP_ALIVE_MS = 15_000;
+
+function isLocalOrigin(origin: string): boolean {
+  return URL.canParse(origin) && LOCAL_HOSTS.has(new URL(origin).hostname);
+}
+
+export function buildServer(options: { dataDir: string; scripts: ScriptDeps; webDir?: string; tickMs?: number }) {
+  const { dataDir, scripts, webDir = path.join(ROOT_DIR, "web", "dist"), tickMs = 500 } = options;
+  const { llm } = scripts;
+  const { db } = llm;
+  const server = Fastify({ forceCloseConnections: true });
+  // Live update streams never finish by themselves. Closing ends them first, so that none
+  // reads the database after the application has shut it.
+  const streams = new Set<() => void>();
+  server.addHook("preClose", async () => streams.forEach((end) => end()));
+
+  // Stops a web page elsewhere from reaching this API by pointing its domain at 127.0.0.1.
+  // The second check stops such a page from sending changes straight to localhost.
+  server.addHook("onRequest", async (request, reply) => {
+    const { origin } = request.headers;
+    const foreign = request.method !== "GET" && origin !== undefined && !isLocalOrigin(origin);
+    if (!LOCAL_HOSTS.has(request.hostname) || foreign) return reply.code(403).send({ message: "Local access only" });
+  });
+  server.setErrorHandler((error, _request, reply) => {
+    const message =
+      error instanceof ZodError ? error.issues.map((i) => i.message).join("; ") : (error as Error).message;
+    reply.code((error as { statusCode?: number }).statusCode ?? 400).send({ message });
+  });
+  settingsRoutes(server, llm);
+  scriptRoutes(server, dataDir, scripts);
+
+  server.get(`${API}/projects`, async () => projectSummaries(db));
+
+  server.get(`${API}/events`, (request, reply) => {
+    // A reconnecting browser says where it stopped; a new one starts from now.
+    const resume = Number(request.headers["last-event-id"]);
+    let last = Number.isInteger(resume) && resume >= 0 ? resume : lastEventId(db);
+    reply.hijack();
+    const stream = reply.raw;
+    stream.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    stream.write("retry: 2000\n\n");
+
+    let quietSince = Date.now();
+    const timer = setInterval(() => {
+      const updates = jobUpdatesAfter(db, last);
+      for (const update of updates) {
+        last = update.id;
+        stream.write(`id: ${update.id}\ndata: ${JSON.stringify(update)}\n\n`);
+      }
+      if (updates.length === 0 && Date.now() - quietSince < KEEP_ALIVE_MS) return;
+      if (updates.length === 0) stream.write(": keep-alive\n\n");
+      quietSince = Date.now();
+    }, tickMs);
+    const end = () => {
+      clearInterval(timer);
+      streams.delete(end);
+      stream.end();
+    };
+    streams.add(end);
+    stream.on("close", end);
+  });
+
+  if (existsSync(webDir)) {
+    server.register(fastifyStatic, { root: webDir });
+  } else {
+    server.get("/", async () => "The interface is not built yet. Run: npm run ui");
+  }
+  return server;
+}

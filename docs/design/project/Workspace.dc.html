@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scene review</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@600;700&display=swap">
+<style>body{margin:0}a{color:#1D4B5C}a:hover{color:#0F2E3A}</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:900px;background:#F3F4F5;color:#17181C;font-family:Inter,sans-serif;font-size:14px;line-height:1.5">
+<nav aria-label="Main" style="flex:1 0 200px;max-width:100%;background:#0F151E;padding:20px 12px;display:flex;flex-direction:column;gap:4px">
+<div style="color:#fff;font-family:'Source Serif 4',Georgia,serif;font-size:19px;font-weight:700;padding:0 12px 20px">Documentary studio</div>
+<a href="Main.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#fff;background:#1C2735">Documentaries</a><a href="Production.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Production</a><a href="Files.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Files</a><a href="Settings.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Settings</a>
+</nav>
+<main style="flex:999 1 640px;min-width:0;padding:32px 40px;display:flex;flex-direction:column;gap:24px">
+
+<header style="display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-end">
+<div><h1 style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:32px;line-height:1.2">The Shortcut</h1><div style="color:#555B66">How the Suez Canal changed the route between Europe and Asia</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><a href="Files.dc.html" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Project files</a><button style="background:#1D4B5C;color:#fff;border:1px solid #1D4B5C;border-radius:4px;padding:0 18px;height:44px;font:600 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Play full video</button></div></header>
+<ol aria-label="Production stages" style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px"><li style="flex:1 1 130px;border-top:3px solid #1D4B5C;padding-top:8px"><div style="font-weight:600">Script</div><div style="color:#555B66;font-size:13px">Imported</div></li><li style="flex:1 1 130px;border-top:3px solid #1D4B5C;padding-top:8px"><div style="font-weight:600">Narration</div><div style="color:#555B66;font-size:13px">11 of 11</div></li><li style="flex:1 1 130px;border-top:3px solid #1D4B5C;padding-top:8px"><div style="font-weight:600">Scenes</div><div style="color:#555B66;font-size:13px">11 of 11</div></li><li style="flex:1 1 130px;border-top:3px solid #1D4B5C;padding-top:8px"><div style="font-weight:600">Assembly</div><div style="color:#555B66;font-size:13px">Done</div></li><li style="flex:1 1 130px;border-top:3px solid #1D4B5C;padding-top:8px"><div style="font-weight:600">Video</div><div style="color:#555B66;font-size:13px">Ready, 2:00</div></li></ol>
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:stretch">
+<div style="flex:999 1 520px;min-width:0;background:#0F151E;border-radius:6px;padding:16px;display:flex;align-items:center;justify-content:center">
+<div style="width:100%;max-width:800px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">
+<sc-if value="{{ hasImage }}" hint-placeholder-val="{{ true }}"><img src="{{ image }}" alt="Frame from the selected scene" style="width:100%;height:100%;object-fit:contain"></sc-if>
+<sc-if value="{{ noImage }}" hint-placeholder-val="{{ false }}"><span style="color:#AAB3BF">Preview of this scene plays here</span></sc-if>
+</div></div>
+<aside style="background:#fff;border:1px solid #DCDFE3;border-radius:6px;flex:1 1 300px;padding:20px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="color:#555B66">{{ meta }}</span><span style="{{ tagStyle }}">{{ statusText }}</span></div>
+<h2 style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:21px">{{ title }}</h2>
+<p style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:16px;color:#333842">{{ narration }}</p>
+<sc-if value="{{ rejected }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #B5321C;border-radius:4px;padding:10px 12px;font-size:13px">This animation will not be used again. Change the scene in the script, then resume production.</div></sc-if>
+<div style="margin-top:auto;display:flex;flex-wrap:wrap;gap:8px"><button onClick="{{ approve }}" style="background:#1D4B5C;color:#fff;border:1px solid #1D4B5C;border-radius:4px;padding:0 18px;height:44px;font:600 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Approve</button><button onClick="{{ reject }}" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Reject</button><a href="Script.dc.html" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Edit scene</a></div>
+</aside></div>
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0;font-size:15px;font-weight:600">Scenes, sized by length</h2><span style="color:#555B66">{{ summary }}</span></div>
+<div style="overflow-x:auto"><div style="display:flex;gap:3px;min-width:900px">
+<sc-for list="{{ strip }}" as="s" hint-placeholder-count="11"><button onClick="{{ s.pick }}" aria-label="{{ s.label }}" style="{{ s.style }}"><span style="display:block;height:64px;background:#1C2735;overflow:hidden"><sc-if value="{{ s.image }}" hint-placeholder-val="{{ false }}"><img src="{{ s.image }}" alt="" style="width:100%;height:64px;object-fit:cover"></sc-if></span><span style="display:block;padding:4px 6px;font-size:12px;white-space:nowrap;overflow:hidden">{{ s.n }}. {{ s.state }}</span></button></sc-for>
+</div></div></section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+state = { i: 1, marks: { 0: "approved" } };
+renderVals() { const S = [["Title","Title card",13.4,"/_blob/db1a1234a21c0b2e70bf09907e1a2728","For centuries, a ship sailing from Europe to Asia faced one enormous obstacle: the whole of Africa. Then, across a strip of Egyptian desert, people dug a shortcut."],["The long way and the short way","Map",18.9,"/_blob/31bbdc5688ab9332617f3ebd5f9e1e69","Without it, a voyage from London to India meant sailing south, rounding the Cape of Good Hope, and heading north again. The Suez Canal cuts straight from the Mediterranean to the Red Sea. Between London and the Arabian Sea, it makes the journey about eight thousand nine hundred kilometres shorter."],["Building it","Photograph",16.1,"/_blob/fdff75488a2c3851437c93a8090e7078","In 1858, the French diplomat Ferdinand de Lesseps formed a company to build it. Work began in April of 1859. Ten years later, on the seventeenth of November, 1869, the canal opened to shipping."],["A canal without locks","Diagram",5.4,"/_blob/059aaf0522448c3a44f49b7ce22a2e77","The design, by the engineer Alois Negrelli, has no locks."],["The line itself","Map",11.9,"/_blob/6cc459d0e4a2482f727c66e805d80365","Seawater flows freely through it, passing through the Great Bitter Lake on the way from one sea to the other. Today the waterway runs for one hundred and ninety-three kilometres."],["Politics","Timeline",18.3,"/_blob/fc78fb66343dc4fa38338bab3a5079f6","A passage this valuable was never going to stay out of politics. In 1956, President Gamal Abdel Nasser nationalised the canal, setting off the Suez Crisis. In 1967, war shut it down. It stayed closed until 1975."],["Expansion","Comparison",12.3,"/_blob/e2fbdae7fd7214c48cd7c131f884c6f3","And demand kept growing. In the mid twenty-tens, Egypt expanded part of the route. The aim was to nearly double daily capacity, from forty-nine ships to ninety-seven."],["Bottleneck","Animated text",4,"","But a shortcut can also be a bottleneck."],["Ever Given","Map",11.3,"/_blob/cd441f589750f391978c94c697a5abc5","In March of 2021, the giant container ship Ever Given ran aground and blocked the canal. It was about six days before the ship was floating freely again."],["Traffic","Counter",5.2,"","That same year, more than twenty thousand vessels still passed through."],["Closing","Title card",9.2,"","A line cut through the desert more than a century and a half ago continues to shape how the world moves."]];
+const i = this.state.i, marks = this.state.marks;
+const words = { approved: "Approved", rejected: "Rejected" };
+const text = (k) => words[marks[k]] || "To review";
+const mark = (v) => () => this.setState({ marks: { ...this.state.marks, [this.state.i]: v } });
+const [title, kind, secs, image, narration] = S[i];
+const bg = { approved: "#E3EEF0;color:#14404F", rejected: "#B5321C;color:#fff" }[marks[i]] || "#F5C33B;color:#17181C";
+const done = Object.values(marks).filter((v) => v === "approved").length;
+return {
+  title, narration, image, hasImage: !!image, noImage: !image,
+  meta: "Scene " + (i + 1) + " of 11, " + kind + ", " + secs + " s",
+  statusText: text(i), tagStyle: "border-radius:3px;padding:3px 8px;font-size:12px;font-weight:600;background:" + bg,
+  rejected: marks[i] === "rejected", approve: mark("approved"), reject: mark("rejected"),
+  summary: done + " of 11 approved",
+  strip: S.map((s, k) => ({
+    n: k + 1, state: text(k), image: s[3], label: "Scene " + (k + 1) + ", " + s[0] + ", " + text(k),
+    pick: () => this.setState({ i: k }),
+    style: "flex:" + s[2] + " 1 0;min-width:0;padding:0;text-align:left;cursor:pointer;font-family:Inter,sans-serif;background:#fff;color:#17181C;border:" + (k === i ? "3px solid #1D4B5C" : "3px solid transparent") + ";border-bottom-color:" + (marks[k] === "rejected" ? "#B5321C" : marks[k] === "approved" ? "#1D4B5C" : "#F5C33B"),
+  })),
+}; }
+}
+</script>
+</body>
+</html>

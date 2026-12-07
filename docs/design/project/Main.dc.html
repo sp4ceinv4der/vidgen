@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Documentaries</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@600;700&display=swap">
+<style>body{margin:0}a{color:#1D4B5C}a:hover{color:#0F2E3A}</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:900px;background:#F3F4F5;color:#17181C;font-family:Inter,sans-serif;font-size:14px;line-height:1.5">
+<nav aria-label="Main" style="flex:1 0 200px;max-width:100%;background:#0F151E;padding:20px 12px;display:flex;flex-direction:column;gap:4px">
+<div style="color:#fff;font-family:'Source Serif 4',Georgia,serif;font-size:19px;font-weight:700;padding:0 12px 20px">Documentary studio</div>
+<a href="Main.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#fff;background:#1C2735">Documentaries</a><a href="Production.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Production</a><a href="Files.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Files</a><a href="Settings.dc.html" style="display:flex;align-items:center;height:44px;padding:0 12px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:500;color:#AAB3BF;background:transparent">Settings</a>
+</nav>
+<main style="flex:999 1 640px;min-width:0;padding:32px 40px;display:flex;flex-direction:column;gap:24px">
+
+<header style="display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-end">
+<div><h1 style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:32px;line-height:1.2">Documentaries</h1><div style="color:#555B66">Start a new one, or pick up where you left off.</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"></div></header>
+<section style="background:#fff;border:1px solid #DCDFE3;border-radius:6px;padding:20px;display:flex;flex-direction:column;gap:12px">
+<label for="theme" style="font-size:15px;font-weight:600">What should the next documentary be about?</label>
+<textarea id="theme" rows="2" placeholder="For example: how the Suez Canal changed the route between Europe and Asia" style="border:1px solid #8E959F;border-radius:4px;padding:12px;font:400 15px Inter,sans-serif;resize:vertical"></textarea>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<a href="Script.dc.html" style="background:#1D4B5C;color:#fff;border:1px solid #1D4B5C;border-radius:4px;padding:0 18px;height:44px;font:600 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Write the script</a>
+<button style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Import a script file</button>
+<span style="color:#555B66;font-size:13px">You approve the script before anything is narrated or rendered.</span>
+</div>
+<div style="border:1px dashed #8A6A00;background:#FFF8E2;border-radius:4px;padding:10px 12px;font-size:13px;color:#4A3900">Not connected yet: writing a script from a theme still has to be built. Importing a script file works with the current engine.</div>
+</section>
+<section style="background:#fff;border:1px solid #DCDFE3;border-radius:6px">
+<h2 style="margin:0;font-size:15px;font-weight:600;padding:16px">Needs you</h2>
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border-top:1px solid #E6E8EB">
+<div style="width:128px;height:72px;background:#1C2735;border-radius:3px"></div>
+<div style="flex:1 1 260px;min-width:0"><div style="font-family:'Source Serif 4',Georgia,serif;font-size:18px;font-weight:600">[Example theme]</div><div style="color:#555B66">Script written, waiting for your approval</div></div>
+<div style="width:190px;display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span style="background:#F5C33B;color:#17181C;border-radius:3px;padding:3px 8px;font-size:12px;font-weight:600;white-space:nowrap">Approve script</span><span style="color:#555B66;font-size:13px">Nothing rendered yet</span></div>
+<a href="Script.dc.html" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Read script</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border-top:1px solid #E6E8EB">
+<div style="width:128px;height:72px;background:#1C2735;border-radius:3px"></div>
+<div style="flex:1 1 260px;min-width:0"><div style="font-family:'Source Serif 4',Georgia,serif;font-size:18px;font-weight:600">[Another example theme]</div><div style="color:#555B66">One scene could not be rendered</div></div>
+<div style="width:190px;display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span style="background:#B5321C;color:#fff;border-radius:3px;padding:3px 8px;font-size:12px;font-weight:600;white-space:nowrap">Failed</span><span style="color:#555B66;font-size:13px">9 of 11 scenes ready</span></div>
+<a href="Production.dc.html" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">See what failed</a></div>
+</section>
+<section style="background:#fff;border:1px solid #DCDFE3;border-radius:6px">
+<h2 style="margin:0;font-size:15px;font-weight:600;padding:16px">Finished</h2>
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border-top:1px solid #E6E8EB">
+<img src="/_blob/db1a1234a21c0b2e70bf09907e1a2728" alt="" style="width:128px;height:72px;object-fit:cover;border-radius:3px">
+<div style="flex:1 1 260px;min-width:0"><div style="font-family:'Source Serif 4',Georgia,serif;font-size:18px;font-weight:600">The Shortcut</div><div style="color:#555B66">How the Suez Canal changed the route between Europe and Asia</div></div>
+<div style="width:190px;display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span style="background:#E3EEF0;color:#14404F;border-radius:3px;padding:3px 8px;font-size:12px;font-weight:600;white-space:nowrap">Video ready</span><span style="color:#555B66;font-size:13px">11 scenes, 2:00</span></div>
+<a href="Workspace.dc.html" style="background:#fff;color:#17181C;border:1px solid #C3C8CF;border-radius:4px;padding:0 16px;height:44px;font:500 14px Inter,sans-serif;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer">Open</a></div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+state = {};
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

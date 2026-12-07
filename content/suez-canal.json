@@ -1,0 +1,635 @@
+{
+  "slug": "suez-canal",
+  "title": "The Shortcut",
+  "topic": "How the Suez Canal changed the route between Europe and Asia",
+  "voice": {
+    "id": "af_heart",
+    "speed": 1
+  },
+  "sources": [
+    {
+      "title": "Wikipedia: Suez Canal",
+      "url": "https://en.wikipedia.org/wiki/Suez_Canal",
+      "accessedOn": "2026-12-07"
+    }
+  ],
+  "unverified": [
+    "Ever Given dates (23 to 29 March 2021) were read from a summary of the source page, not its verbatim text.",
+    "The source page gives both 2015 and 2016 for the expansion, so the script says only 'mid-2010s'.",
+    "Map routes and the canal line are illustrative, not charted shipping lanes.",
+    "The Ever Given's position, size and angle on the map are illustrative.",
+    "The lock canal in the diagram is a generic example, not a particular waterway.",
+    "A single secondary source; check primary sources before publishing."
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "title": "Title",
+      "leadSeconds": 2.2,
+      "narration": [
+        "For centuries, a ship sailing from Europe to Asia faced one enormous obstacle: the whole of Africa.",
+        "Then, across a strip of Egyptian desert, people dug a shortcut."
+      ],
+      "visual": {
+        "template": "title",
+        "kicker": "A short documentary",
+        "title": "The Shortcut",
+        "highlight": "Shortcut",
+        "subtitle": "How the Suez Canal redrew the map of world trade",
+        "cue": 1,
+        "image": {
+          "file": "content/images/suez/port-said.jpg",
+          "credit": "Port Said, photograph by Hippolyte Arnoux. Public domain"
+        }
+      }
+    },
+    {
+      "id": "route",
+      "title": "The long way and the short way",
+      "transition": "dip",
+      "narration": [
+        "Without it, a voyage from London to India meant sailing south, rounding the Cape of Good Hope, and heading north again.",
+        "The Suez Canal cuts straight from the Mediterranean to the Red Sea.",
+        "Between London and the Arabian Sea, it makes the journey about eight thousand nine hundred kilometres shorter."
+      ],
+      "tags": [
+        "suez"
+      ],
+      "visual": {
+        "template": "map",
+        "kicker": "Before and after 1869",
+        "heading": "Two ways to India",
+        "camera": [
+          {
+            "center": [8, 6],
+            "zoom": 1.08
+          },
+          {
+            "center": [36, 24],
+            "zoom": 1.55,
+            "cue": 1,
+            "seconds": 2.4
+          },
+          {
+            "center": [24, 8],
+            "zoom": 1.08,
+            "cue": 2,
+            "seconds": 2.4
+          }
+        ],
+        "countries": [
+          {
+            "name": "Egypt",
+            "cue": 1
+          }
+        ],
+        "seas": [
+          {
+            "label": "ATLANTIC",
+            "at": [-19, -31]
+          },
+          {
+            "label": "INDIAN OCEAN",
+            "at": [70, -12]
+          }
+        ],
+        "routes": [
+          {
+            "label": "Around Africa",
+            "tone": "muted",
+            "cue": 0,
+            "seconds": 5,
+            "ship": true,
+            "tagAt": 0.46,
+            "points": [
+              [1.3, 51.45],
+              [1.55, 51.05],
+              [-1.5, 50.1],
+              [-5.8, 48.8],
+              [-11, 43.5],
+              [-16.5, 36],
+              [-20.5, 28.5],
+              [-19.5, 19],
+              [-18.8, 13.5],
+              [-15, 7.5],
+              [-9, 2.5],
+              [-1, -1],
+              [6, -10],
+              [9.5, -20],
+              [13, -28],
+              [16.5, -34.5],
+              [20, -36.3],
+              [26, -35.5],
+              [33, -31],
+              [38, -25],
+              [40.5, -19.5],
+              [41.5, -12.6],
+              [46, -8],
+              [53, -1],
+              [63, 8.5],
+              [72.6, 18.9]
+            ]
+          },
+          {
+            "label": "Through Suez",
+            "tone": "signal",
+            "cue": 1,
+            "seconds": 3.6,
+            "ship": true,
+            "tagAt": 0.78,
+            "points": [
+              [1.3, 51.45],
+              [1.55, 51.05],
+              [-1.5, 50.1],
+              [-5.8, 48.8],
+              [-10.3, 43.8],
+              [-10.2, 38.6],
+              [-9.3, 36.4],
+              [-5.6, 35.93],
+              [-2.5, 36.2],
+              [3.5, 37.5],
+              [8, 37.9],
+              [10, 37.8],
+              [11.6, 37.3],
+              [14.8, 35.3],
+              [23, 34],
+              [28, 33],
+              [32.35, 31.5],
+              [32.31, 31.0],
+              [32.3, 30.6],
+              [32.42, 30.3],
+              [32.57, 30.0],
+              [32.7, 29.5],
+              [33.2, 28.6],
+              [34.0, 27.6],
+              [35.8, 25.6],
+              [38.2, 21],
+              [40.6, 17.2],
+              [42.3, 14.6],
+              [43.3, 12.7],
+              [44.6, 12.0],
+              [48, 12.6],
+              [53, 13.6],
+              [62, 16.2],
+              [72.6, 18.9]
+            ]
+          }
+        ],
+        "places": [
+          {
+            "label": "London",
+            "at": [-0.1, 51.5],
+            "cue": 0,
+            "side": "left"
+          },
+          {
+            "label": "Mumbai",
+            "at": [72.85, 19],
+            "cue": 0,
+            "side": "left"
+          },
+          {
+            "label": "Cape of Good Hope",
+            "at": [18.5, -34.4],
+            "cue": 0
+          },
+          {
+            "label": "Suez Canal",
+            "at": [32.4, 30.5],
+            "cue": 1
+          }
+        ],
+        "stat": {
+          "value": 8900,
+          "unit": "km",
+          "label": "shorter, from London to the Arabian Sea",
+          "cue": 2
+        },
+        "routeAllowances": [
+          {
+            "at": [0.9, 51.4],
+            "km": 90
+          },
+          {
+            "at": [32.35, 31.3],
+            "km": 40
+          },
+          {
+            "at": [32.31, 30.95],
+            "km": 40
+          },
+          {
+            "at": [32.3, 30.6],
+            "km": 45
+          },
+          {
+            "at": [32.45, 30.25],
+            "km": 45
+          },
+          {
+            "at": [32.57, 29.95],
+            "km": 30
+          },
+          {
+            "at": [72.8, 18.95],
+            "km": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "build",
+      "title": "Building it",
+      "narration": [
+        "In 1858, the French diplomat Ferdinand de Lesseps formed a company to build it.",
+        "Work began in April of 1859.",
+        "Ten years later, on the seventeenth of November, 1869, the canal opened to shipping."
+      ],
+      "visual": {
+        "template": "photo",
+        "slides": [
+          {
+            "image": {
+              "file": "content/images/suez/lesseps.jpg",
+              "credit": "Ferdinand de Lesseps, photograph by Nadar. Rijksmuseum, CC0"
+            },
+            "layout": "print",
+            "cue": 0,
+            "kicker": "A company is formed",
+            "year": "1858",
+            "caption": "French diplomat Ferdinand de Lesseps creates the Suez Company."
+          },
+          {
+            "image": {
+              "file": "content/images/suez/canal-chart.jpg",
+              "credit": "Canal maritime de Suez, chart with photographs by H. Arnoux. Public domain"
+            },
+            "layout": "print",
+            "cue": 1,
+            "kicker": "Digging begins",
+            "year": "1859",
+            "caption": "Work starts on 25 April on a channel across the isthmus.",
+            "camera": [
+              {
+                "x": 0.5,
+                "y": 0.5,
+                "zoom": 1
+              },
+              {
+                "x": 0.5,
+                "y": 0.5,
+                "zoom": 1.9,
+                "cue": 1,
+                "seconds": 3
+              }
+            ]
+          },
+          {
+            "image": {
+              "file": "content/images/suez/opening-1869.jpg",
+              "credit": "The opening at Port Said, by Édouard Riou, 1869. Public domain"
+            },
+            "layout": "full",
+            "cue": 2,
+            "kicker": "17 November",
+            "year": "1869",
+            "caption": "The canal opens to shipping.",
+            "camera": [
+              {
+                "x": 0.5,
+                "y": 0.7,
+                "zoom": 1.22
+              },
+              {
+                "x": 0.44,
+                "y": 0.7,
+                "zoom": 1.34,
+                "cue": 2,
+                "seconds": 6
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "design",
+      "title": "A canal without locks",
+      "narration": [
+        "The design, by the engineer Alois Negrelli, has no locks."
+      ],
+      "visual": {
+        "template": "section",
+        "kicker": "The design",
+        "heading": "No steps between the seas",
+        "highlight": "No steps",
+        "lockLabel": "A canal with locks climbs and waits",
+        "levelLabel": "Suez: one level, sea to sea",
+        "startLabel": "Mediterranean Sea",
+        "endLabel": "Red Sea",
+        "cue": 0,
+        "note": "Schematic side views, not to scale"
+      }
+    },
+    {
+      "id": "canal",
+      "title": "The line itself",
+      "narration": [
+        "Seawater flows freely through it, passing through the Great Bitter Lake on the way from one sea to the other.",
+        "Today the waterway runs for one hundred and ninety-three kilometres."
+      ],
+      "visual": {
+        "template": "map",
+        "kicker": "Egypt",
+        "heading": "One channel, two seas",
+        "detail": "10m",
+        "camera": [
+          {
+            "center": [31.2, 28.6],
+            "zoom": 9
+          },
+          {
+            "center": [32.25, 30.58],
+            "zoom": 56,
+            "seconds": 3.2
+          }
+        ],
+        "seas": [
+          {
+            "label": "MEDITERRANEAN",
+            "at": [32.0, 31.55]
+          }
+        ],
+        "routes": [
+          {
+            "tone": "water",
+            "cue": 0,
+            "seconds": 4.5,
+            "ship": true,
+            "points": [
+              [32.33, 31.27],
+              [32.31, 31.02],
+              [32.31, 30.82],
+              [32.35, 30.7],
+              [32.3, 30.58],
+              [32.34, 30.47],
+              [32.38, 30.36],
+              [32.44, 30.28],
+              [32.53, 30.22],
+              [32.57, 30.1],
+              [32.57, 29.95]
+            ]
+          }
+        ],
+        "places": [
+          {
+            "label": "Port Said",
+            "at": [32.3, 31.265],
+            "cue": 0,
+            "side": "left"
+          },
+          {
+            "label": "Ismailia",
+            "at": [32.27, 30.59],
+            "cue": 0,
+            "side": "left"
+          },
+          {
+            "label": "Great Bitter Lake",
+            "at": [32.39, 30.34],
+            "cue": 0
+          },
+          {
+            "label": "Suez",
+            "at": [32.55, 29.97],
+            "cue": 0,
+            "side": "left"
+          }
+        ],
+        "stat": {
+          "value": 193.3,
+          "unit": "km",
+          "label": "from end to end today",
+          "cue": 1
+        },
+        "source": "Canal line drawn for illustration"
+      }
+    },
+    {
+      "id": "politics",
+      "title": "Politics",
+      "transition": "dip",
+      "narration": [
+        "A passage this valuable was never going to stay out of politics.",
+        "In 1956, President Gamal Abdel Nasser nationalised the canal, setting off the Suez Crisis.",
+        "In 1967, war shut it down.",
+        "It stayed closed until 1975."
+      ],
+      "visual": {
+        "template": "timeline",
+        "kicker": "Politics",
+        "heading": "A prize worth fighting over",
+        "from": 1860,
+        "to": 1980,
+        "events": [
+          {
+            "year": 1869,
+            "title": "Opening",
+            "label": "A new passage between two seas.",
+            "cue": 0
+          },
+          {
+            "year": 1956,
+            "title": "Nationalisation",
+            "label": "President Nasser takes the canal. The Suez Crisis follows.",
+            "cue": 1
+          },
+          {
+            "year": 1967,
+            "title": "War",
+            "label": "The Six-Day War shuts the waterway.",
+            "cue": 2
+          },
+          {
+            "year": 1975,
+            "title": "Reopening",
+            "label": "Ships return after eight years.",
+            "cue": 3
+          }
+        ],
+        "period": {
+          "from": 1967,
+          "to": 1975,
+          "label": "Closed",
+          "cue": 2
+        }
+      }
+    },
+    {
+      "id": "capacity",
+      "title": "Expansion",
+      "transition": "wipe",
+      "narration": [
+        "And demand kept growing.",
+        "In the mid twenty-tens, Egypt expanded part of the route.",
+        "The aim was to nearly double daily capacity, from forty-nine ships to ninety-seven."
+      ],
+      "visual": {
+        "template": "compare",
+        "kicker": "The mid-2010s expansion",
+        "heading": "Room for twice the traffic",
+        "unit": "Ships per day",
+        "source": "Source: Wikipedia, Suez Canal",
+        "sides": [
+          {
+            "label": "Before",
+            "value": 49,
+            "cue": 0
+          },
+          {
+            "label": "Target",
+            "value": 97,
+            "cue": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "bottleneck",
+      "title": "Bottleneck",
+      "transition": "dip",
+      "narration": [
+        "But a shortcut can also be a bottleneck."
+      ],
+      "visual": {
+        "template": "kinetic",
+        "motif": "narrows",
+        "lines": [
+          {
+            "text": "A shortcut can also be a bottleneck.",
+            "highlight": "bottleneck."
+          }
+        ]
+      }
+    },
+    {
+      "id": "blockage",
+      "title": "Ever Given",
+      "narration": [
+        "In March of 2021, the giant container ship Ever Given ran aground and blocked the canal.",
+        "It was about six days before the ship was floating freely again."
+      ],
+      "visual": {
+        "template": "map",
+        "kicker": "March 2021",
+        "heading": "One ship, wedged",
+        "detail": "10m",
+        "camera": [
+          {
+            "center": [32.5, 30.25],
+            "zoom": 38
+          },
+          {
+            "center": [32.52, 30.07],
+            "zoom": 100,
+            "seconds": 3
+          }
+        ],
+        "routes": [
+          {
+            "tone": "water",
+            "cue": 0,
+            "seconds": 0.8,
+            "points": [
+              [32.33, 31.27],
+              [32.31, 31.02],
+              [32.31, 30.82],
+              [32.35, 30.7],
+              [32.3, 30.58],
+              [32.34, 30.47],
+              [32.38, 30.36],
+              [32.44, 30.28],
+              [32.53, 30.22],
+              [32.57, 30.1],
+              [32.57, 29.95]
+            ]
+          }
+        ],
+        "places": [
+          {
+            "label": "Suez",
+            "at": [32.55, 29.97],
+            "cue": 0,
+            "side": "right"
+          }
+        ],
+        "blockage": {
+          "at": [32.566, 30.09],
+          "bearing": 0,
+          "cue": 0
+        },
+        "stat": {
+          "value": 6,
+          "prefix": "Ever Given",
+          "unit": "days",
+          "label": "before it floated freely again",
+          "cue": 1
+        },
+        "strip": {
+          "labels": [
+            "23",
+            "24",
+            "25",
+            "26",
+            "27",
+            "28",
+            "29"
+          ],
+          "caption": "March 2021",
+          "cue": 1,
+          "seconds": 2.6
+        },
+        "source": "Ship position and size are illustrative"
+      }
+    },
+    {
+      "id": "traffic",
+      "title": "Traffic",
+      "transition": "wipe",
+      "narration": [
+        "That same year, more than twenty thousand vessels still passed through."
+      ],
+      "visual": {
+        "template": "counter",
+        "kicker": "2021",
+        "prefix": "More than",
+        "value": 20600,
+        "label": "vessels passed through",
+        "perIcon": 100,
+        "iconLabel": "Each ship = 100 vessels",
+        "cue": 0,
+        "source": "Source: Wikipedia, Suez Canal"
+      }
+    },
+    {
+      "id": "outro",
+      "title": "Closing",
+      "narration": [
+        "A line cut through the desert more than a century and a half ago continues to shape how the world moves."
+      ],
+      "visual": {
+        "template": "title",
+        "title": "A line in the sand that still moves the world",
+        "highlight": "moves the world",
+        "image": {
+          "file": "content/images/suez/kantara.jpg",
+          "credit": "A ship at Kantara, c. 1890–1910. Rijksmuseum, CC0"
+        },
+        "footnotes": [
+          "Source: Wikipedia, \"Suez Canal\" (accessed 7 December 2026)",
+          "Maps: Natural Earth. Pictures: Wikimedia Commons, public domain and CC0. Narration: Kokoro, a synthetic voice."
+        ]
+      }
+    }
+  ]
+}
