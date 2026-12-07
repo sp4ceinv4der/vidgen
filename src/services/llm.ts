@@ -1,13 +1,14 @@
 // The one way to call a language model: settings choose it, the budget is held first,
 // and every call is recorded with its tokens and cost.
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { aiCalls, settings } from "../db/schema.ts";
-import { reserveAiCall } from "../pricing/budget.ts";
+import { NonRetryableError } from "../jobs/worker.ts";
+import { BudgetExceededError, reserveAiCall } from "../pricing/budget.ts";
 import { tokenCost, tokenPrices, type PriceBook } from "../pricing/pricing.ts";
-import { EFFORTS, LlmError, type LlmRegistry, type LlmUsage } from "../providers/llm/types.ts";
+import { EFFORTS, LlmError, type LlmImage, type LlmRegistry, type LlmUsage } from "../providers/llm/types.ts";
 import type { Credentials } from "./credentials.ts";
 
 export interface LlmDeps {
@@ -60,11 +61,13 @@ export function selectModel(deps: LlmDeps, choice: { provider?: string; model?: 
 
 // Deliberately low characters-per-token, so the amount held is not too small.
 const tokensIn = (characters: number) => Math.ceil(characters / 3);
+/** Generous cost of one preview-sized picture. */
+const TOKENS_PER_IMAGE = 1_600;
 
 /** Most a call can cost. Zero for subscriptions; undefined when the model has no price. */
 export function estimateCall(
   deps: LlmDeps,
-  call: { provider?: string; model?: string; inputCharacters: number; maxOutputTokens: number },
+  call: { provider?: string; model?: string; inputCharacters: number; maxOutputTokens: number; images?: number },
 ): number | undefined {
   const { provider, model } = selectModel(deps, call);
   if (provider.billing === "subscription") return 0;
@@ -72,12 +75,21 @@ export function estimateCall(
   return (
     price &&
     tokenCost(price, {
-      inputTokens: tokensIn(call.inputCharacters),
+      inputTokens: tokensIn(call.inputCharacters) + (call.images ?? 0) * TOKENS_PER_IMAGE,
       outputTokens: call.maxOutputTokens,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
     })
   );
+}
+
+/** For showing a price: a configured provider that cannot be used must not break the page. */
+export function priceOrNull(estimate: () => number | undefined): number | null {
+  try {
+    return estimate() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function callModel<T>(
@@ -89,6 +101,7 @@ export async function callModel<T>(
     model?: string;
     system: string;
     prompt: string;
+    images?: LlmImage[];
     schema: z.ZodType<T>;
     maxOutputTokens: number;
     signal?: AbortSignal;
@@ -100,6 +113,7 @@ export async function callModel<T>(
     model,
     inputCharacters: call.system.length + call.prompt.length,
     maxOutputTokens: call.maxOutputTokens,
+    images: call.images?.length,
   });
   if (estimate === undefined) {
     throw new LlmError(`No price for ${provider.id} ${model} in config/pricing.json.`, { billed: "no" });
@@ -130,6 +144,7 @@ export async function callModel<T>(
       temperature: provider.supportsTemperature ? temperature : undefined,
       system: call.system,
       prompt: call.prompt,
+      images: call.images,
       schema: call.schema,
       maxOutputTokens: call.maxOutputTokens,
       signal: call.signal,
@@ -149,6 +164,38 @@ export async function callModel<T>(
       // Possibly billed: keep holding the money until a person looks.
       record({ status: "needs_review", error: message });
     }
+    throw error;
+  }
+}
+
+/**
+ * A call made by a background job. If an earlier paid attempt at the same step may have been
+ * charged, it is not sent again until the owner asks (`approvedAt` is when they last did).
+ */
+export async function callStep<T>(
+  deps: LlmDeps,
+  call: Parameters<typeof callModel<T>>[1] & { approvedAt?: number },
+): Promise<T> {
+  const unsettled = deps.db
+    .select()
+    .from(aiCalls)
+    .where(
+      and(
+        eq(aiCalls.purpose, call.purpose),
+        eq(aiCalls.billing, "per_token"),
+        inArray(aiCalls.status, ["reserved", "needs_review"]),
+        gt(aiCalls.createdAt, call.approvedAt ?? 0),
+      ),
+    )
+    .get();
+  if (unsettled) {
+    throw new NonRetryableError("An earlier paid call for this step may have been charged. Choose Try again to repeat it.");
+  }
+  try {
+    return (await callModel(deps, call)).data;
+  } catch (error) {
+    if (error instanceof LlmError && error.retryable && error.billed === "no") throw error;
+    if (error instanceof LlmError || error instanceof BudgetExceededError) throw new NonRetryableError(error.message);
     throw error;
   }
 }

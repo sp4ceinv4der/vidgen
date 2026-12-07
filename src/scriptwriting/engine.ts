@@ -1,16 +1,14 @@
 // Writes a script as a job, one saved stage at a time: search plan, research, outline, then each
 // chapter. An interrupted or retried run continues after the last finished stage.
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, like } from "drizzle-orm";
+import { and, asc, desc, eq, like } from "drizzle-orm";
 import type { z } from "zod";
 import { aiCalls, projects, researchSources, scriptChapters, scriptRuns, scriptVersions } from "../db/schema.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import { NonRetryableError, type JobHandler, type JobResult } from "../jobs/worker.ts";
-import { BudgetExceededError } from "../pricing/budget.ts";
-import { LlmError } from "../providers/llm/types.ts";
 import type { SearchProvider } from "../providers/search/types.ts";
 import { gatherSources, quoteAppears } from "../research/research.ts";
-import { callModel, estimateCall, selectModel, type LlmDeps } from "../services/llm.ts";
+import { callStep, estimateCall, selectModel, type LlmDeps } from "../services/llm.ts";
 import {
   chapterSchema,
   countWords,
@@ -106,44 +104,21 @@ export function cancelScript(deps: ScriptDeps, projectId: string): void {
 
 type Run = typeof scriptRuns.$inferSelect;
 
-async function ask<T>(
+function ask<T>(
   deps: ScriptDeps,
   run: Run,
   step: string,
   call: { prompt: string; schema: z.ZodType<T>; maxOutputTokens: number; signal: AbortSignal },
 ): Promise<T> {
-  const purpose = `script:${run.id}:${step}`;
-  // A call left unfinished by a crash may have been charged; do not send it again by itself.
-  const unsettled = deps.llm.db
-    .select()
-    .from(aiCalls)
-    .where(
-      and(
-        eq(aiCalls.purpose, purpose),
-        eq(aiCalls.billing, "per_token"),
-        inArray(aiCalls.status, ["reserved", "needs_review"]),
-        gt(aiCalls.createdAt, run.retryApprovedAt ?? 0),
-      ),
-    )
-    .get();
-  if (unsettled) {
-    throw new NonRetryableError("An earlier paid call for this step may have been charged. Choose Try again to repeat it.");
-  }
-  try {
-    const result = await callModel(deps.llm, {
-      ...call,
-      system: SYSTEM,
-      purpose,
-      projectId: run.projectId,
-      provider: run.provider,
-      model: run.model,
-    });
-    return result.data;
-  } catch (error) {
-    if (error instanceof LlmError && error.retryable && error.billed === "no") throw error;
-    if (error instanceof LlmError || error instanceof BudgetExceededError) throw new NonRetryableError(error.message);
-    throw error;
-  }
+  return callStep(deps.llm, {
+    ...call,
+    system: SYSTEM,
+    purpose: `script:${run.id}:${step}`,
+    projectId: run.projectId,
+    provider: run.provider,
+    model: run.model,
+    approvedAt: run.retryApprovedAt ?? undefined,
+  });
 }
 
 export function scriptHandlers(deps: ScriptDeps): Record<string, JobHandler> {
@@ -240,6 +215,7 @@ export function scriptHandlers(deps: ScriptDeps): Record<string, JobHandler> {
             index,
             chapters.at(-1)?.paragraphs.at(-1)?.text ?? "",
             Math.round((params.minutes * WORDS_PER_MINUTE) / state.outline.chapters.length),
+            chapters[0]?.paragraphs[0]?.text ?? "",
           ),
           schema: chapterSchema,
           maxOutputTokens: LIMITS.chapter,

@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n.ts";
 import type { ProjectSummary } from "../../../src/server/contract.ts";
 import { NewDocumentary } from "../components/NewDocumentary.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
@@ -5,7 +6,7 @@ import { StatusTag } from "../components/StatusTag.tsx";
 import { date, duration } from "../lib/format.ts";
 import { useResource } from "../lib/useResource.ts";
 
-const NEEDS_YOU = ["failed", "unfinished", "script_failed", "script_ready"];
+const NEEDS_YOU = ["failed", "unfinished", "script_failed", "script_ready", "scenes_ready"];
 
 export function Documentaries() {
   const { data, error, reload } = useResource<ProjectSummary[]>("/projects");
@@ -14,22 +15,22 @@ export function Documentaries() {
 
   return (
     <>
-      <PageHeader title="Documentaries" description="Start a new one, or pick up where you left off." />
+      <PageHeader title={t("Documentaries")} description={t("Start a new one, or pick up where you left off.")} />
       <NewDocumentary />
       {error && (
         <div className="banner" role="alert">
-          Could not load your documentaries. {error} <button onClick={reload}>Try again</button>
+          {t("Could not load your documentaries.")}{" "}{error} <button onClick={reload}>{t("Try again")}</button>
         </div>
       )}
-      {!data && !error && <p className="muted">Loading documentaries…</p>}
+      {!data && !error && <p className="muted">{t("Loading documentaries…")}</p>}
       {data?.length === 0 && (
         <section className="panel empty">
-          <h2>No documentaries yet</h2>
-          <p>Enter a theme above and the studio researches it and drafts a script.</p>
+          <h2>{t("No documentaries yet")}</h2>
+          <p>{t("Enter a theme above and the studio researches it and drafts a script.")}</p>
         </section>
       )}
-      <ProjectList title="Needs you" projects={attention} />
-      <ProjectList title="All documentaries" projects={others} />
+      <ProjectList title={t("Needs you")} projects={attention} />
+      <ProjectList title={t("All documentaries")} projects={others} />
     </>
   );
 }
@@ -50,12 +51,12 @@ function ProjectList({ title, projects }: { title: string; projects: ProjectSumm
               <StatusTag state={project.state} />
               <span>
                 {project.sceneCount === 0 && project.wordCount !== null
-                  ? `${project.wordCount} words`
-                  : `${project.sceneCount} ${project.sceneCount === 1 ? "scene" : "scenes"}`}
+                  ? t("{n} words", { n: project.wordCount })
+                  : project.sceneCount === 1 ? t("1 scene") : t("{n} scenes", { n: project.sceneCount })}
                 {project.durationSeconds !== null && `, ${duration(project.durationSeconds)}`}
               </span>
             </div>
-            <time dateTime={new Date(project.updatedAt).toISOString()}>Updated {date(project.updatedAt)}</time>
+            <time dateTime={new Date(project.updatedAt).toISOString()}>{t("Updated {date}", { date: date(project.updatedAt) })}</time>
           </li>
         ))}
       </ul>

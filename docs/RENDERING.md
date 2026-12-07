@@ -15,6 +15,9 @@ resumed and edited without repeating finished work.
 `production.run` is the orchestrator. When no step of its project is queued or running, it
 works out what is missing and queues that. It keeps no state of its own.
 
+After the final video, its sound level is measured and a quality report is saved in the render
+report. A `.txt` description is written beside the video. Neither changes the video.
+
 ## Chunks
 
 There is one chunk per scene. With `T` transition frames (0.6 s), scene `i`'s chunk is:

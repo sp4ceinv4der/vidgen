@@ -1,8 +1,92 @@
-# Visual design system
+# Design and production rules
 
-The look is editorial explainer: printed paper and archival photographs, dark maps and data,
-one red for the subject, one yellow marker for emphasis. It is our own; do not copy another
+How a documentary should sound, look and be checked. These are targets; what the application
+already does and what is missing is in `docs/IMPROVEMENT_PLAN.md`.
+
+The channel is an editorial documentary explainer, inspired by Vox-style storytelling: intelligent,
+engaging and accessible, sophisticated but not complicated, explaining complex subjects simply,
+with one identity across topics. The look is printed paper and archival photographs, dark maps and
+data, one red for the subject, one yellow marker for emphasis. It is our own; do not copy another
 publication's branding.
+
+Audience: curious general viewers of geopolitics, economics, history, technology, science, society
+and culture, global events and counterintuitive facts. Tone: intelligent, conversational,
+confident, informative, neutral and evidence-based, without sensationalism.
+
+## How to apply these rules
+
+- Preserve working functionality and integrations. Do not rebuild, and add no dependency or
+  architecture without a clear gain in video quality.
+- Production settings should work for any topic. Prefer configuration to hardcoded creative
+  choices.
+- Before significant changes, assess what exists and propose a prioritised plan. Separate what is
+  required from what is optional.
+
+## Format
+
+| What | Default |
+| --- | --- |
+| Picture | 16:9, 1920x1080 or more, 30 fps |
+| Audio | 48 kHz, consistent loudness, no clipping |
+| Subtitles | produced for every video, in step with the narration |
+| Narration pace | 140 to 155 words a minute |
+| Scene length | about 4 to 10 s; longer when a chart or map needs reading |
+| Visual change | about every 3 to 7 s |
+
+Length and resolution are set per documentary, never hardcoded.
+
+## Story and script
+
+Structure: **hook** (a question, contradiction or unexpected fact), **context** (background and why
+it matters), **investigation** (mechanisms, events, evidence), **revelation** (the most important
+finding), **conclusion** (a meaningful takeaway).
+
+- Hook within the first 5 to 15 seconds. No generic introduction or outro.
+- Keep curiosity with open loops and callbacks. No robotic transitions between chapters.
+- Explain with concrete examples, give statistics context, and do not repeat yourself.
+- One main idea per scene, written to be spoken aloud.
+- A pattern interrupt about every 20 to 40 s; a pause before an important revelation.
+- Pictures change with the narration, not for their own sake.
+
+## Research and accuracy
+
+- Prefer primary sources, verify major claims with independent ones, and check statistics against
+  the original data where possible. Record publication dates.
+- Separate fact from interpretation, qualify what is uncertain, never present speculation as fact,
+  and check historical context.
+- Each factual scene keeps a record: scene id, claim, source title, address, type, publication date
+  and verification status. Sources also go into the video's description.
+- Check the licence of every outside picture or clip (`docs/MEDIA.md`).
+- A generated picture or clip is never presented as real footage or evidence.
+
+## Choosing what is on screen
+
+1. A template drawn by code for anything that has to be exact or readable: charts, maps, timelines,
+   statistics, borders, labels.
+2. Stock or archival footage and photographs for real places, objects and activity.
+3. A generated clip only where no good footage exists: atmosphere, illustrative scenes, animated
+   photographs, visual metaphors.
+
+Never ask a video model for a chart, map, number or label, and never use a generated map as
+geography.
+
+## Generated clips
+
+- Cinematic editorial documentary look: natural light, restrained camera (slow pan, dolly or zoom),
+  subtle film grain, gentle parallax, realistic environmental movement, consistent grading.
+- One main action per clip, no needless movement, no distortion or objects changing form. Timed to
+  the narration.
+- Across related clips keep people, clothing, proportions, setting, object positions, light,
+  grading and camera direction the same.
+
+## Voice and sound
+
+- Warm, mature, confident, conversational narration in neutral American English by default, with
+  moderate variation and clear pronunciation.
+- Natural pauses before important statements.
+- A subtle documentary soundtrack below the narration, and sound effects only with a purpose.
+- Audio profiles per subject (geopolitics, history, economics, science, technology,
+  investigation) may be added.
 
 Values live in `src/render/web/design.js` (colour, motion) and `src/render/web/style.css`
 (type, layout). Templates use them and the toolkit in `runtime.js`; they do not invent their own.
@@ -23,6 +107,9 @@ Values live in `src/render/web/design.js` (colour, motion) and `src/render/web/s
 
 Rules: one `signal` element carries a frame. Meaning never depends on colour alone (labels,
 position or dashes say the same thing). Light scenes explain; dark scenes show place and scale.
+Any one frame reads as 3 to 5 colours. Off-white paper and charcoal backgrounds carry a subtle
+printed texture; gradients are used sparingly. Keep a clear hierarchy of information, readable
+labels, and the same treatment of titles and statistics everywhere.
 
 ## Typography
 
@@ -41,6 +128,9 @@ Two bundled families, no others: **Source Serif 4** (`DocSerif`: headlines, year
 | `.footnote` | 22 | sources and "schematic" notices |
 
 Nothing smaller than 20 px at 1080p. Numbers use tabular figures so counting does not jitter.
+
+Headlines are bold serif and everything functional is bold sans-serif. The sans-serif headline of
+`DESIGN_RULES.md` was not adopted, to keep the existing identity.
 
 ## Layout
 
@@ -70,9 +160,26 @@ headline) always sits top left. Shapes of composition, to alternate between scen
 
 Transitions (`transition` on a scene, applied to its start): `fade` (default, same subject),
 `dip` through black (jump in time or place), `wipe` (next step of one explanation). Use `fade`
-unless the other two mean something. All last 0.6 s.
+unless the other two mean something. All last 0.6 s (keep any transition between 0.3 and 0.7 s).
+
+Also wanted: sequential chart animation, smooth map zooms and pans, kinetic type, 2.5D parallax,
+occasional reveals and purposeful changes between formats. Static compositions are good: give the
+viewer time to read. Avoid repeating one animation pattern, and rapid flashing.
+
+## Data graphics
+
+- Verified data only; never invent a statistic. Show units and the source.
+- Honest scales and axes, consistent colours, data revealed progressively, no decoration.
+- Kinds to support: bar, line and (where apt) pie charts; choropleth, density, flow, migration and
+  route maps; historical border comparisons; timelines; Sankey diagrams; before and after;
+  infographics; a 3D globe.
+- Charts and maps are drawn by our templates with d3. MapLibre and GSAP are not used: frames must
+  be a pure function of time and render offline.
 
 ## Maps
+
+Real boundaries, correct coordinates and names, a suitable projection, borders easy to tell apart,
+and historical borders when the story is historical.
 
 - Orthographic globe (d3-geo): true shapes where the camera looks, and zooming from a continent
   to a canal is one continuous move.
@@ -109,6 +216,36 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `statement` | headline, one large figure and supporting points |
 
 Parameters are defined in `src/render/templates.ts`.
+
+## Accessibility
+
+Sufficient contrast, large enough type including chart labels, no flashing or needless complexity,
+and nothing important carried by colour alone.
+
+## Quality control
+
+Report errors and warnings; never produce a defective video silently. Check:
+
+- technical: missing scenes, wrong size or frame rate, failed renders, broken files, clipped or
+  missing audio, subtitle timing;
+- visual: inconsistent people or grading, wrong map labels, unreadable charts, text overflow,
+  artefacts, wrong transitions, too much motion;
+- editorial: unsupported claims, missing sources, repetition, weak transitions, poor pacing,
+  misleading graphics, narration out of step.
+
+## Publishing
+
+- Title: curious but clear and not misleading.
+- Thumbnail: one dominant element, strong contrast, 2 to 5 words, readable small, one identity.
+- Description: summary, chapters, sources, links, and disclosure of AI-generated content.
+- Also: subtitles (SRT), chapters, end screen, pinned comment suggestion, Shorts from the video.
+
+## Settings
+
+Production choices should be grouped into profiles (channel, format, story, look, visualisation,
+generated clips, voice, audio, research, editing, accessibility, publishing, quality control),
+with per-documentary overrides and reusable presets such as Vox editorial, historical,
+geopolitical, science, technology and economic.
 
 ## Adding or changing a template
 

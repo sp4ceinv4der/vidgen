@@ -11,6 +11,7 @@ export class AnthropicProvider implements LlmProvider {
   readonly billing = "per_token";
   // Current Claude models reject temperature; effort is the control they offer.
   readonly supportsTemperature = false;
+  readonly supportsImages = true;
   readonly keyVariable = "ANTHROPIC_API_KEY";
   readonly models = [
     { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
@@ -52,7 +53,20 @@ export class AnthropicProvider implements LlmProvider {
             model: request.model,
             max_tokens: request.maxOutputTokens,
             system: request.system,
-            messages: [{ role: "user", content: request.prompt }],
+            messages: [
+              {
+                role: "user",
+                content: request.images?.length
+                  ? [
+                      ...request.images.map((image) => ({
+                        type: "image" as const,
+                        source: { type: "base64" as const, media_type: image.mediaType, data: image.data },
+                      })),
+                      { type: "text" as const, text: request.prompt },
+                    ]
+                  : request.prompt,
+              },
+            ],
             output_config: { format: { type, schema }, ...(request.effort && { effort: request.effort }) },
             ...(WITH_FALLBACK.includes(request.model) && {
               betas: ["server-side-fallback-2026-07-01" as const],

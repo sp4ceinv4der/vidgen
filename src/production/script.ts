@@ -8,8 +8,12 @@ const text = z.string().trim().min(1);
 const sceneSchema = z.object({
   id: slug,
   title: text,
+  /** Scenes of one chapter share it; used for the video's chapter list. */
+  chapter: text.optional(),
   /** Kokoro truncates long input, so each sentence is synthesized on its own. */
   narration: z.array(text.max(300)).min(1),
+  /** The narration with delivery tags for voices that act on them. */
+  spoken: z.array(text.max(600)).optional(),
   /** Silence before narration starts; never shorter than the transition. */
   leadSeconds: z.number().min(0).max(10).optional(),
   visual: visualSchema,
@@ -24,7 +28,17 @@ export const scriptSchema = z
     slug,
     title: text,
     topic: text,
-    voice: z.object({ id: text, speed: z.number().min(0.5).max(2).default(1) }),
+    /** For the video's description. */
+    summary: text.optional(),
+    /** Looped quietly under the narration; from the media library, like all outside material. */
+    music: z
+      .object({ source: z.string().regex(/^media\/[a-f0-9]{64}\.(?:mp3|wav|m4a)$/), credit: text.optional() })
+      .optional(),
+    voice: z.object({
+      id: text,
+      speed: z.number().min(0.5).max(2).default(1),
+      delivery: z.enum(["calm", "documentary", "dramatic"]).optional(),
+    }),
     sources: z.array(z.object({ title: text, url: z.url(), accessedOn: z.iso.date() })).min(1),
     /** Claims the sources do not fully support, for human review before publishing. */
     unverified: z.array(text).default([]),

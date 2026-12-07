@@ -1,0 +1,6 @@
+{
+  "sceneSeconds": { "min": 4, "max": 10 },
+  "wordsPerMinute": { "min": 140, "max": 155 },
+  "clipStyle": "Cinematic editorial documentary footage: natural light, one main action, a single restrained slow camera move with gentle parallax, realistic environmental movement, fine film grain, a consistent muted warm colour grade, no distortion and no objects changing shape.",
+  "music": { "levelDb": -18 }
+}

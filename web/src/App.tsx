@@ -1,8 +1,12 @@
+import { t } from "./lib/i18n.ts";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { useConnection } from "./lib/live.ts";
 import { useRoute } from "./lib/route.ts";
 import { Documentaries } from "./pages/Documentaries.tsx";
-import { NotBuilt, NotFound } from "./pages/NotBuilt.tsx";
+import { Files } from "./pages/Files.tsx";
+import { NotFound } from "./pages/NotFound.tsx";
+import { Production } from "./pages/Production.tsx";
+import { Scenes } from "./pages/Scenes.tsx";
 import { Script } from "./pages/Script.tsx";
 import { Settings } from "./pages/Settings.tsx";
 
@@ -15,7 +19,7 @@ export function App() {
       <main>
         {connection === "offline" && (
           <p className="banner" role="alert">
-            Lost contact with the studio server. Reconnecting. If it stopped, run <code>npm run ui</code> again.
+            {t("Lost contact with the studio server. Reconnecting. If it stopped, run")} <code>npm run ui</code>{" "}{t("again.")}
           </p>
         )}
         {page(route)}
@@ -25,17 +29,17 @@ export function App() {
 }
 
 function page(route: string) {
-  const project = /^\/project\/([\w-]+)$/.exec(route)?.[1];
-  if (project) return <Script key={project} id={project} />;
+  const [, project, tab] = /^\/project\/([\w-]+)(\/scenes)?$/.exec(route) ?? [];
+  if (project) {
+    return tab ? <Scenes key={project} id={project} /> : <Script key={project} id={project} />;
+  }
   switch (route) {
     case "/":
       return <Documentaries />;
     case "/production":
-      return (
-        <NotBuilt title="Production" planned="Live progress, failures, cancel and resume." command="npm run cli -- jobs list" />
-      );
+      return <Production />;
     case "/files":
-      return <NotBuilt title="Files" planned="Videos, scene clips, narration and reports, with previews." />;
+      return <Files />;
     case "/settings":
       return <Settings />;
     default:

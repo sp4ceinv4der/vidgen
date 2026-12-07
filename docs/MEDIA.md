@@ -28,6 +28,34 @@ The second form goes wherever a template takes an image.
   for 2 s; a scene that needs more fails with advice.
 - A footage scene is cached, verified and reviewable like any library animation.
 
+## Background music
+
+Add a track you have the right to use, then choose it beside "Produce video":
+
+```sh
+npm run cli -- media add track.mp3 --origin own --licence own --credit "Your name" --description "Calm piano"
+```
+
+`mp3`, `wav` and `m4a` are accepted under the same licences as footage. The track is looped,
+faded in and out and kept 18 dB under the narration (`config/production.json`). Its credit goes
+into the video's description. A script file can name it as `"music": { "source": "media/<hash>.mp3" }`.
+
+## Finding footage
+
+Scene planning searches Pexels, Pixabay (free keys: Settings, or `npm run cli -- key pexels`)
+and Wikimedia Commons (no key). Commons results are limited to public domain, CC0 and CC BY, and
+videos to two minutes.
+
+- The script writer's model compares the candidates. The Claude API is shown a still of each;
+  Claude Code sees only their descriptions, so it chooses worse.
+- A score of 6 of 10 or more is downloaded into the media library with its licence and credit.
+  A dated scene may use a photograph instead.
+- Otherwise a generated clip is suggested, up to the clips allowed per documentary. It is not
+  sent until you choose the provider and confirm the cost on the Scenes page, and not used until
+  you approve the finished clip.
+- Any scene can be searched again by hand, given another candidate, a text card or edited
+  animation parameters.
+
 ## AI video (xAI Grok)
 
 Model `grok-imagine-video-1.5-lite`; price in `config/pricing.json`.
@@ -58,4 +86,5 @@ npm run cli -- clips reject <id> --note "why"
 ## Not done
 
 - No call to the real xAI service has been made yet; tests use a stand-in.
-- No benchmark, no review screens in the web app, no stock search.
+- No real Pexels or Pixabay call has been made yet; tests use stand-in answers.
+- No benchmark. Footage always starts at its first second and is cropped about its centre.

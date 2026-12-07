@@ -18,7 +18,8 @@ QC, human final approval. Every stage runs independently and resumes after inter
 - Animation templates take all content as parameters. Reuse goes through `src/library/`;
   only verified, successful renders are registered, and rejected ones are never reused.
 - No stand-in speech or rendering outside `tests/`.
-- Visual work follows `docs/DESIGN_SYSTEM.md`.
+- Creative and visual work (script, pictures, motion, sound, quality checks) follows
+  `docs/DESIGN_SYSTEM.md`; gaps and priorities are in `docs/IMPROVEMENT_PLAN.md`.
 - Outside pictures and footage enter only through `src/media/` with a known licence; generated
   ones need approval and are always labelled. See `docs/MEDIA.md`.
 - Paid video providers are used only when named, never chosen automatically.

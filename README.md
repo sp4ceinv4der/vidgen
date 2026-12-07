@@ -1,7 +1,7 @@
 # Documentary production platform
 
 Local-first production of narrated documentaries. Runs on Windows and macOS
-(only Windows has been tested so far).
+(only Windows has been fully tested).
 
 ## Setup
 
@@ -35,9 +35,14 @@ Internet access is needed only for these steps. Production itself runs offline a
 npm run ui                        # then open http://localhost:4310
 ```
 
-Type a theme and it researches it and drafts a script, with the sources behind it
-(`docs/SCRIPTWRITING.md`). It also lists your documentaries and updates live; videos are still
-produced from the command line. See `docs/UI.md`.
+1. Type a theme: it researches it and drafts a script with the sources behind it.
+2. Check facts, edit and approve the script.
+3. Plan scenes: it finds stock footage and suggests generated clips where there is none. You
+   confirm their cost and approve each clip.
+4. Produce the video, and find it under Production and Files.
+
+Keys go in Settings: Claude, and optionally Pexels, Pixabay, xAI and Tavily.
+See `docs/SCRIPTWRITING.md`, `docs/MEDIA.md` and `docs/UI.md`.
 
 ## Produce a video
 
@@ -144,6 +149,7 @@ anything else is treated as possibly billed and is not retried automatically.
 | Claude API key | `ANTHROPIC_API_KEY`, or Settings (saved in `<data>/secrets.json`) |
 | Claude Code program, if not on `PATH` (keep it up to date) | `CLAUDE_PATH` |
 | Web search key (optional) and Wikipedia contact | `TAVILY_API_KEY`, or Settings |
+| Footage library and video keys | `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `XAI_API_KEY`, or Settings |
 
 ## Development
 
@@ -162,7 +168,8 @@ npm run db:generate   # after editing src/db/schema.ts; review the SQL it writes
 | `src/library/` | shared animation library |
 | `src/providers/`, `src/pricing/` | video providers, costs and budgets |
 | `src/jobs/`, `src/db/`, `drizzle/` | job queue, schema, migrations |
-| `src/research/`, `src/scriptwriting/` | source collection and script writing |
+| `src/research/`, `src/scriptwriting/` | source collection, script writing and fact-checking |
+| `src/planning/`, `src/media/` | scene planning, footage and the media library |
 | `src/server/`, `web/` | local API and interface |
 
 Current status and limitations are in `docs/DEVELOPMENT_STATE.md`.

@@ -155,28 +155,54 @@ duration ${(frames / fps).toFixed(6)}`,
   await writeFile(listFile, `${lines.join("\n")}\n`);
 }
 
-/** Joins the segments by copying their video, and adds the loudness-normalised narration. */
+export interface Music {
+  file: string;
+  /** Relative to the narration's loudness. */
+  levelDb: number;
+}
+
+const LOUDNESS = -16;
+
+/** Joins the segments by copying their video, and adds the loudness-normalised sound. */
 export function muxArgs(
   timeline: Pick<Timeline, "totalFrames" | "fps">,
   segmentList: string,
   narration: string,
   destination: string,
+  music?: Music,
 ): string[] {
   const { fps } = timeline;
   const seconds = timeline.totalFrames / fps;
   // The list's durations are in microseconds; this removes what is left of that rounding.
   const onGrid = (time: string) => `round(${time}*TB*${fps})/(TB*${fps})`;
   // loudnorm raises the sample rate internally, so resample after it.
-  const audio =
-    `aresample=${AUDIO_RATE},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${AUDIO_RATE},` +
-    `apad,atrim=0:${seconds},aformat=channel_layouts=stereo`;
+  const normalise = (loudness: number, peak: number) =>
+    `aresample=${AUDIO_RATE},loudnorm=I=${loudness}:TP=${peak}:LRA=11,aresample=${AUDIO_RATE}`;
+  const sound = music
+    ? [
+        "-filter_complex",
+        [
+          `[1:a]${normalise(LOUDNESS, -1.5)},aformat=channel_layouts=stereo,apad[voice]`,
+          `[2:a]${normalise(LOUDNESS + music.levelDb, -3)},aformat=channel_layouts=stereo,atrim=0:${seconds},` +
+            `afade=t=in:d=2,afade=t=out:st=${Math.max(0, seconds - 3)}:d=3[bed]`,
+          // The limiter only catches peaks where the two add up; it does not raise the level.
+          "[voice][bed]amix=inputs=2:duration=shortest:normalize=0,alimiter=limit=0.84:level=false[a]",
+        ].join(";"),
+        "-map", "0:v", "-map", "[a]",
+      ]
+    : [
+        "-map", "0:v", "-map", "1:a",
+        "-af", `${normalise(LOUDNESS, -1.5)},apad,atrim=0:${seconds},aformat=channel_layouts=stereo`,
+      ];
   return [
     "-y", "-v", "error",
     "-f", "concat", "-i", segmentList,
     "-i", narration,
-    "-map", "0:v", "-map", "1:a",
+    // Looped, so a short track lasts the whole video.
+    ...(music ? ["-stream_loop", "-1", "-i", music.file] : []),
+    ...sound,
     "-c:v", "copy", "-bsf:v", `setts=pts=${onGrid("PTS")}:dts=${onGrid("DTS")}`,
-    "-af", audio, "-c:a", "aac", "-b:a", "192k",
+    "-c:a", "aac", "-b:a", "192k",
     "-movflags", "+faststart",
     "-f", "mp4", destination,
   ];
@@ -188,9 +214,10 @@ export async function mux(
   narration: string,
   destination: string,
   signal?: AbortSignal,
+  music?: Music,
 ): Promise<void> {
   const limit = 600_000 + (timeline.totalFrames / timeline.fps) * 4_000;
-  await runTool("ffmpeg", muxArgs(timeline, segmentList, narration, destination), signal, limit);
+  await runTool("ffmpeg", muxArgs(timeline, segmentList, narration, destination, music), signal, limit);
 }
 
 export async function probe(file: string) {

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
@@ -9,6 +9,8 @@ import { jobUpdatesAfter, lastEventId, projectSummaries } from "./queries.ts";
 import { settingsRoutes } from "./settings-routes.ts";
 import { scriptRoutes } from "./script-routes.ts";
 import type { ScriptDeps } from "../scriptwriting/engine.ts";
+import type { PlanningDeps } from "../planning/engine.ts";
+import { studioRoutes } from "./studio-routes.ts";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const KEEP_ALIVE_MS = 15_000;
@@ -17,7 +19,14 @@ function isLocalOrigin(origin: string): boolean {
   return URL.canParse(origin) && LOCAL_HOSTS.has(new URL(origin).hostname);
 }
 
-export function buildServer(options: { dataDir: string; scripts: ScriptDeps; webDir?: string; tickMs?: number }) {
+export function buildServer(options: {
+  dataDir: string;
+  scripts: ScriptDeps;
+  /** Scenes, production and files; left out only by tests of scripts alone. */
+  planning?: PlanningDeps;
+  webDir?: string;
+  tickMs?: number;
+}) {
   const { dataDir, scripts, webDir = path.join(ROOT_DIR, "web", "dist"), tickMs = 500 } = options;
   const { llm } = scripts;
   const { db } = llm;
@@ -41,6 +50,15 @@ export function buildServer(options: { dataDir: string; scripts: ScriptDeps; web
   });
   settingsRoutes(server, llm);
   scriptRoutes(server, dataDir, scripts);
+  if (options.planning) {
+    studioRoutes(server, options.planning);
+    // Only these two folders are served: never the database or saved keys.
+    for (const [index, folder] of ["projects", "library"].entries()) {
+      const root = path.join(dataDir, folder);
+      mkdirSync(root, { recursive: true });
+      server.register(fastifyStatic, { root, prefix: `/files/${folder}/`, decorateReply: false });
+    }
+  }
 
   server.get(`${API}/projects`, async () => projectSummaries(db));
 
@@ -74,7 +92,7 @@ export function buildServer(options: { dataDir: string; scripts: ScriptDeps; web
   });
 
   if (existsSync(webDir)) {
-    server.register(fastifyStatic, { root: webDir });
+    server.register(fastifyStatic, { root: webDir, decorateReply: false });
   } else {
     server.get("/", async () => "The interface is not built yet. Run: npm run ui");
   }

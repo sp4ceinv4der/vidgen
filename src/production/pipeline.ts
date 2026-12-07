@@ -18,6 +18,7 @@ import type { TtsEngine } from "../tts/types.ts";
 import {
   countFrames,
   mux,
+  type Music,
   probe,
   renderSegment,
   segmentFrames,
@@ -25,6 +26,9 @@ import {
   writeSegmentList,
   type SegmentSpec,
 } from "./compose.ts";
+import { production } from "./config.ts";
+import { describeVideo } from "./publish.ts";
+import { measureSound, reviewProduction, type Measured } from "./quality.ts";
 import { estimateVideoBytes, hasMemoryForAnotherStep, removeStalePartials, requireDiskSpace } from "./resources.ts";
 import { scriptSchema, type Scene, type Script } from "./script.ts";
 import { buildTimeline, toSrt, type SceneAudio, type Timeline } from "./timeline.ts";
@@ -35,7 +39,8 @@ export const RENDER_JOB = "scene.render";
 export const SEGMENT_JOB = "video.segment";
 export const COMPOSE_JOB = "video.compose";
 const STEP_TYPES = [NARRATION_JOB, RENDER_JOB, SEGMENT_JOB, COMPOSE_JOB];
-const JOB_TYPES = [PRODUCTION_JOB, ...STEP_TYPES];
+export const PRODUCTION_TYPES = [PRODUCTION_JOB, ...STEP_TYPES];
+const JOB_TYPES = PRODUCTION_TYPES;
 /** Steps that may run several at a time: each works on its own files in its own processes. */
 export const PARALLEL_TYPES = [RENDER_JOB, SEGMENT_JOB];
 const SEGMENT_VERSION = 2;
@@ -54,7 +59,7 @@ type Run = z.infer<typeof runSchema>;
 
 // Step jobs carry only what they need, so a long script is not copied into every job.
 const stepSchema = z.object({ projectId: z.string(), sceneId: z.string() });
-const narrationJobSchema = stepSchema.extend({ voice: scriptSchema.shape.voice, narration: z.array(z.string()) });
+const narrationJobSchema = stepSchema.extend({ voice: scriptSchema.shape.voice, narration: z.array(z.string()), spoken: z.array(z.string()).optional() });
 const renderJobSchema = stepSchema.extend({
   description: z.string(),
   tags: z.array(z.string()),
@@ -102,8 +107,8 @@ async function logLine(deps: ProductionDeps, projectId: string, message: string)
 
 // Cache keys: each covers every input of its artifact.
 
-const narrationKey = (deps: ProductionDeps, voice: Script["voice"], narration: string[]) =>
-  hash([deps.tts.id, voice, narration, SENTENCE_GAP_SECONDS]);
+const narrationKey = (deps: ProductionDeps, voice: Script["voice"], narration: string[], spoken?: string[]) =>
+  hash([deps.tts.id, voice, narration, SENTENCE_GAP_SECONDS, ...(spoken ? [spoken] : [])]);
 
 const narrationPath = (projectId: string, sceneId: string, key: string) =>
   projectRelativePath(projectId, "audio", `${sceneId}-${key}.wav`);
@@ -118,7 +123,7 @@ function findAsset(deps: ProductionDeps, relativePath: string) {
 
 function sceneAudio(deps: ProductionDeps, run: Run): (SceneAudio & { path: string; key: string })[] | undefined {
   const result = run.script.scenes.map((scene) => {
-    const key = narrationKey(deps, run.script.voice, scene.narration);
+    const key = narrationKey(deps, run.script.voice, scene.narration, scene.spoken);
     const asset = findAsset(deps, narrationPath(run.projectId, scene.id, key));
     if (!asset) return undefined;
     const { audioSeconds, sentences } = narrationMetadata.parse(asset.metadata);
@@ -157,7 +162,8 @@ function composePlan(
     const key = hash([SEGMENT_VERSION, width, height, spec]);
     return { sceneId: scene.id, key, spec, path: projectRelativePath(run.projectId, "renders", "segments", `${key}.mp4`) };
   });
-  const key = hash([COMPOSE_VERSION, timeline, audioKeys, segments.map((s) => s.key)]);
+  const music = run.script.music ? [run.script.music, production.music] : [];
+  const key = hash([COMPOSE_VERSION, timeline, audioKeys, segments.map((s) => s.key), ...music]);
   const file = `${run.script.slug}-${key}`;
   return {
     key,
@@ -202,7 +208,7 @@ export function productionStatus(deps: ProductionDeps, input: Script, output: Ou
   const run: Run = { projectId: project.id, script, output: outputSchema.parse(output) };
   const total = script.scenes.length;
   const narrated = script.scenes.filter((scene) => {
-    const key = narrationKey(deps, script.voice, scene.narration);
+    const key = narrationKey(deps, script.voice, scene.narration, scene.spoken);
     return findAsset(deps, narrationPath(project.id, scene.id, key));
   }).length;
   const audio = sceneAudio(deps, run);
@@ -319,13 +325,14 @@ function orchestrate(deps: ProductionDeps, pollMs: number): JobHandler {
     if (!audio) {
       await requireDiskSpace(deps.dataDir);
       for (const scene of script.scenes) {
-        const key = narrationKey(deps, script.voice, scene.narration);
+        const key = narrationKey(deps, script.voice, scene.narration, scene.spoken);
         if (findAsset(deps, narrationPath(projectId, scene.id, key))) continue;
         ensureJob(deps, NARRATION_JOB, `${projectId}:${scene.id}:${key}`, {
           projectId,
           sceneId: scene.id,
           voice: script.voice,
           narration: scene.narration,
+          spoken: scene.spoken,
         });
       }
       return waiting;
@@ -411,6 +418,46 @@ async function writeAtomically<T>(destination: string, write: (partial: string) 
   }
 }
 
+/**
+ * Records a scene's narration unless it exists already, and says how long it measured. Scene
+ * planning uses this to know a scene's length before choosing footage for it.
+ */
+export async function ensureNarration(
+  deps: ProductionDeps,
+  projectId: string,
+  sceneId: string,
+  voice: Script["voice"],
+  narration: string[],
+  signal?: AbortSignal,
+  spoken?: string[],
+): Promise<{ audioSeconds: number; sentences: SentenceTiming[] }> {
+  const key = narrationKey(deps, voice, narration, spoken);
+  const relativePath = narrationPath(projectId, sceneId, key);
+  // A worker can die after finishing the file but before reporting the job done.
+  const existing = findAsset(deps, relativePath);
+  if (existing) return narrationMetadata.parse(existing.metadata);
+  const started = Date.now();
+  let sentences: SentenceTiming[] = [];
+  let audioSeconds = 0;
+  await requireDiskSpace(deps.dataDir);
+  await writeAtomically(toAbsolute(deps.dataDir, relativePath), async (partial) => {
+    sentences = await narrate(deps.tts, narration, voice, partial, signal, spoken);
+    audioSeconds = Number((await probe(partial)).format.duration);
+  });
+  const generationMs = Date.now() - started;
+  await saveAsset(deps, {
+    projectId,
+    kind: "audio",
+    relativePath,
+    mimeType: "audio/wav",
+    sceneKey: sceneId,
+    cacheKey: key,
+    metadata: { audioSeconds, sentences, generationMs, engine: deps.tts.id, voice },
+  });
+  await logLine(deps, projectId, `narrated ${sceneId}: ${audioSeconds.toFixed(2)}s of audio in ${generationMs}ms`);
+  return { audioSeconds, sentences };
+}
+
 /** Keeps only the segments of the latest video, so editing a script does not pile them up. */
 async function removeSupersededSegments(deps: ProductionDeps, projectId: string, current: Set<string>) {
   const folder = projectRelativePath(projectId, "renders", "segments");
@@ -444,30 +491,8 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
 
     [NARRATION_JOB]: async ({ job, signal, cancelRequested }) => {
       if (cancelRequested) return { status: "cancelled" };
-      const { projectId, sceneId, voice, narration } = narrationJobSchema.parse(job.payload);
-      const key = narrationKey(deps, voice, narration);
-      const relativePath = narrationPath(projectId, sceneId, key);
-      // A worker can die after finishing the file but before reporting the job done.
-      if (findAsset(deps, relativePath)) return { status: "done" };
-      const started = Date.now();
-      let sentences: SentenceTiming[] = [];
-      let audioSeconds = 0;
-      await requireDiskSpace(deps.dataDir);
-      await writeAtomically(toAbsolute(deps.dataDir, relativePath), async (partial) => {
-        sentences = await narrate(deps.tts, narration, voice, partial, signal);
-        audioSeconds = Number((await probe(partial)).format.duration);
-      });
-      const generationMs = Date.now() - started;
-      await saveAsset(deps, {
-        projectId,
-        kind: "audio",
-        relativePath,
-        mimeType: "audio/wav",
-        sceneKey: sceneId,
-        cacheKey: key,
-        metadata: { audioSeconds, sentences, generationMs, engine: deps.tts.id, voice },
-      });
-      await logLine(deps, projectId, `narrated ${sceneId}: ${audioSeconds.toFixed(2)}s of audio in ${generationMs}ms`);
+      const { projectId, sceneId, voice, narration, spoken } = narrationJobSchema.parse(job.payload);
+      await ensureNarration(deps, projectId, sceneId, voice, narration, signal, spoken);
       return { status: "done" };
     },
 
@@ -544,6 +569,8 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
       const narration = `${video}.narration.part`;
       const list = `${video}.segments.part`;
       let duration = 0;
+      const { music } = run.script;
+      const bed: Music | undefined = music && { file: absolute(`library/${music.source}`), levelDb: production.music.levelDb };
       try {
         await writeNarrationTrack(timeline, audio.map((a) => absolute(a.path)), narration);
         await writeSegmentList(
@@ -552,7 +579,7 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
           timeline.fps,
         );
         await writeAtomically(video, async (partial) => {
-          await mux(timeline, list, narration, partial, signal);
+          await mux(timeline, list, narration, partial, signal, bed);
           const info = await probe(partial);
           duration = Number(info.format.duration);
           const frames = await countFrames(partial);
@@ -569,7 +596,18 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
         await rm(list, { force: true });
       }
 
+      let measured: Measured = {};
+      try {
+        measured = await measureSound(video, signal);
+      } catch (error) {
+        // The video is complete; the report says the level is unknown.
+        if (signal.aborted) throw error;
+      }
+      const quality = reviewProduction(run.script, audio, run.output, measured);
+      await writeFile(absolute(plan.video.replace(/\.mp4$/, ".txt")), describeVideo(run.script, timeline));
+
       const report = {
+        quality,
         script: run.script.slug,
         output: plan.video,
         subtitles: plan.subtitles,
@@ -598,6 +636,7 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
           animations: clips.map((c) => c.instance.id),
           clips: clips.map((c) => c.asset.relativePath),
           narration: audio.map((a) => a.path),
+          quality,
         },
         createdAt: Date.now(),
       };

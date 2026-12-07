@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import type { Speech, TtsEngine } from "./types.ts";
 
-export const SENTENCE_GAP_SECONDS = 0.3;
+export const SENTENCE_GAP_SECONDS = 0.45;
 const SILENCE_THRESHOLD = 0.005;
 const KEEP_SECONDS = 0.04;
 
@@ -47,15 +47,17 @@ export async function narrate(
   voice: { id: string; speed: number },
   destination: string,
   signal?: AbortSignal,
+  /** The same sentences with delivery tags, when there are any; timings keep the plain text. */
+  spoken?: string[],
 ): Promise<SentenceTiming[]> {
   const parts: Float32Array[] = [];
   const timings: SentenceTiming[] = [];
   let sampleRate = 0;
   let length = 0;
 
-  for (const text of sentences) {
+  for (const [i, text] of sentences.entries()) {
     signal?.throwIfAborted();
-    const speech = await engine.synthesize(text, voice);
+    const speech = await engine.synthesize(spoken?.[i] ?? text, voice);
     sampleRate = speech.sampleRate;
     if (parts.length > 0) {
       const gap = new Float32Array(Math.round(SENTENCE_GAP_SECONDS * sampleRate));

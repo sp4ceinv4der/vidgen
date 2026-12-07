@@ -10,6 +10,8 @@ export type ProjectState =
   | "writing"
   | "script_ready"
   | "script_failed"
+  | "planning"
+  | "scenes_ready"
   | "producing"
   | "unfinished"
   | "failed"
@@ -117,8 +119,27 @@ export interface SourceInfo {
   retrievedAt: number;
 }
 
+export interface FactIssue {
+  paragraph: number;
+  sentence: string;
+  verdict: "unsupported" | "overstated" | "contradicted" | "weak_source";
+  explanation: string;
+  suggestion: string;
+}
+
+export interface FactCheckInfo {
+  running: boolean;
+  /** Why the last check stopped. */
+  error: string | null;
+  /** Per chapter of the shown version; null while a chapter is unchecked as it now reads. */
+  chapters: (FactIssue[] | null)[];
+  /** Upper limit for checking what is unchecked; null when the model has no price. */
+  costMicros: number | null;
+}
+
 export interface ScriptPage {
   project: { id: string; title: string; topic: string };
+  check: FactCheckInfo | null;
   run: ScriptRunInfo | null;
   version: ScriptVersionInfo | null;
   versions: { version: number; wordCount: number; createdAt: number }[];
@@ -136,4 +157,125 @@ export interface ResearchSettingsInfo {
   contact: string;
   tavilyKeySource: "environment" | "saved" | null;
   providers: { name: string; ready: boolean }[];
+}
+
+export interface CandidateInfo {
+  index: number;
+  kind: "video" | "image";
+  title: string;
+  library: string;
+  previewUrl: string;
+  pageUrl: string;
+  durationSeconds: number | null;
+  score: number | null;
+  credit: string;
+}
+
+export interface SceneInfo {
+  key: string;
+  chapter: string;
+  title: string;
+  sentences: string[];
+  source: "animation" | "stock" | "ai";
+  template: string;
+  /** The template's parameters, for editing. */
+  visual: Record<string, unknown>;
+  seconds: number | null;
+  searched: boolean;
+  note: string | null;
+  /** The chosen picture or footage, if the scene shows one. */
+  media: { kind: "video" | "image"; url: string; credit: string; pageUrl: string | null } | null;
+  /** This scene in the latest video. */
+  rendered: { url: string; animationId: string; review: "needs_review" | "approved" | "rejected" } | null;
+  candidates: CandidateInfo[];
+  clip: {
+    prompt: string;
+    status: "suggested" | "sending" | "stalled" | "ready" | "approved" | "failed" | "needs_review";
+    url: string | null;
+    error: string | null;
+    costMicros: number | null;
+  } | null;
+}
+
+export interface ScenesPage {
+  project: { id: string; title: string; topic: string };
+  /** Why scenes cannot be planned now; null when they can. */
+  blocked: string | null;
+  /** Upper limit for planning; null when the model has no price. */
+  planCostMicros: number | null;
+  voice: { id: string; speed: number; delivery?: "calm" | "documentary" | "dramatic" };
+  libraries: { name: string; ready: boolean }[];
+  videoProviders: string[];
+  /** Tracks in the media library that can play under the narration. */
+  music: { source: string; title: string }[];
+  plan: {
+    status: "working" | "done" | "failed" | "cancelled";
+    stage: string;
+    error: string | null;
+    /** The script changed since these scenes were planned. */
+    stale: boolean;
+    scenes: SceneInfo[];
+  } | null;
+}
+
+export interface ClipEstimate {
+  clips: { key: string; title: string; prompt: string; seconds: number; model: string; micros: number }[];
+  totalMicros: number;
+}
+
+export interface ProductionInfo {
+  projectId: string;
+  title: string;
+  jobId: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  width: number;
+  height: number;
+  fps: number;
+  total: number;
+  narrated: number;
+  rendered: number;
+  segments: number;
+  videoUrl: string | null;
+  descriptionUrl: string | null;
+  /** The quality report of the video. */
+  quality: { level: "error" | "warning" | "note"; area: "technical" | "visual" | "editorial"; message: string }[];
+  ideas: PublishingIdeas | null;
+  thumbnailUrl: string | null;
+  /** What a thumbnail can be made from. */
+  pictures: { source: string; title: string }[];
+  failures: string[];
+  log: string[];
+  updatedAt: number;
+}
+
+export interface FileInfo {
+  name: string;
+  url: string;
+  bytes: number;
+  modifiedAt: number;
+}
+
+export interface ProjectFiles {
+  projectId: string;
+  title: string;
+  folder: string;
+  groups: { name: string; files: FileInfo[] }[];
+}
+
+export interface KeyInfo {
+  id: string;
+  name: string;
+  use: string;
+  source: "environment" | "saved" | null;
+}
+
+export interface VideoLimitsInfo {
+  maxUsdPerProject: number;
+  maxApprovedClipsPerProject: number;
+}
+
+export interface PublishingIdeas {
+  titles: string[];
+  thumbnails: { words: string; picture: string }[];
+  pinnedComment: string;
 }

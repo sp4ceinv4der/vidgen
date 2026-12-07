@@ -1,15 +1,18 @@
+import { t } from "../lib/i18n.ts";
 import type { ProjectState } from "../../../src/server/contract.ts";
 
 const STATES: Record<ProjectState, { label: string; tone: "ok" | "wait" | "bad" | "idle" }> = {
-  ready: { label: "Video ready", tone: "ok" },
-  writing: { label: "Writing script", tone: "ok" },
-  script_ready: { label: "Script draft", tone: "wait" },
-  script_failed: { label: "Script failed", tone: "bad" },
-  producing: { label: "In production", tone: "ok" },
-  unfinished: { label: "Not finished", tone: "wait" },
-  failed: { label: "Failed", tone: "bad" },
-  cancelled: { label: "Cancelled", tone: "idle" },
-  not_started: { label: "Not started", tone: "idle" },
+  ready: { label: t("Video ready"), tone: "ok" },
+  writing: { label: t("Writing script"), tone: "ok" },
+  script_ready: { label: t("Script draft"), tone: "wait" },
+  script_failed: { label: t("Script failed"), tone: "bad" },
+  planning: { label: t("Planning scenes"), tone: "ok" },
+  scenes_ready: { label: t("Scenes ready"), tone: "wait" },
+  producing: { label: t("In production"), tone: "ok" },
+  unfinished: { label: t("Not finished"), tone: "wait" },
+  failed: { label: t("Failed"), tone: "bad" },
+  cancelled: { label: t("Cancelled"), tone: "idle" },
+  not_started: { label: t("Not started"), tone: "idle" },
 };
 
 export function StatusTag({ state }: { state: ProjectState }) {

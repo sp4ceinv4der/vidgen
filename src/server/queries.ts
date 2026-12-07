@@ -1,8 +1,9 @@
 import { asc, count, desc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { jobEvents, jobs, projects, renders, scenes, scriptVersions } from "../db/schema.ts";
+import { jobEvents, jobs, projects, renders, scenePlans, scenes, scriptVersions } from "../db/schema.ts";
 import type { Job } from "../jobs/queue.ts";
-import { PRODUCTION_JOB } from "../production/pipeline.ts";
+import { PRODUCTION_JOB, PRODUCTION_TYPES } from "../production/pipeline.ts";
+import { PLAN_JOB } from "../planning/engine.ts";
 import { SCRIPT_JOB } from "../scriptwriting/engine.ts";
 import type { JobUpdate, ProjectState, ProjectSummary } from "./contract.ts";
 
@@ -14,17 +15,20 @@ const projectOf = (payload: unknown) => (payload as { projectId?: string } | nul
  */
 function projectState(own: Job[], hasVideo: boolean, hasWords: boolean, now: number): ProjectState {
   const latestOf = (type: string) => own.filter((j) => j.type === type).sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (own.some((j) => j.type !== SCRIPT_JOB && j.status === "running" && (j.leaseExpiresAt ?? 0) > now)) {
+  if (own.some((j) => PRODUCTION_TYPES.includes(j.type) && j.status === "running" && (j.leaseExpiresAt ?? 0) > now)) {
     return "producing";
   }
   const script = latestOf(SCRIPT_JOB);
   if (script?.status === "queued" || script?.status === "running") return "writing";
+  const planning = latestOf(PLAN_JOB);
+  if (planning?.status === "queued" || planning?.status === "running") return "planning";
   const production = latestOf(PRODUCTION_JOB);
   if (production?.status === "failed") return "failed";
   if (production?.status === "cancelled") return "cancelled";
   if (production?.status === "queued" || production?.status === "running") return "unfinished";
   if (hasVideo) return "ready";
   if (script?.status === "failed") return "script_failed";
+  if (planning?.status === "succeeded") return "scenes_ready";
   if (hasWords) return "script_ready";
   return script?.status === "cancelled" ? "cancelled" : "not_started";
 }

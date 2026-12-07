@@ -11,10 +11,26 @@ Last updated: 2026-12-07.
 | 2.5 | Visual identity and motion design | Done, **awaiting review** |
 | 2.6 | Long-form production readiness | Done, **awaiting review** |
 | 2.7 | Media in scenes, xAI Grok provider (`docs/MEDIA.md`) | Done, **awaiting review**; no real xAI call yet |
-| 3 | Claude research, outline, script, script approval, scene planning | In progress (`docs/SCRIPTWRITING.md`) |
-| 4 | First real video provider, HTTP API, dashboard, benchmarking | Provider done (2.7); API and dashboard started (`docs/UI.md`); benchmark not started |
+| 3 | Claude research, outline, script, script approval, scene planning | Built, **not verified end to end** (`docs/SCRIPTWRITING.md`) |
+| 4 | First real video provider, HTTP API, dashboard, benchmarking | Provider, API and screens built (`docs/UI.md`); benchmark not started |
 
 Do not start a step without the owner's approval.
+
+## Editing to production (2026-12-07, Intel Mac, macOS 15.7, Node 22)
+
+Built: script editing, approval, fact-check, scene planning, stock search (Pexels, Pixabay,
+Wikimedia Commons), suggested AI clips, and the Scenes, Production, Files and settings screens.
+
+- Passed: `npm run typecheck`, the web build, 20 tests (`planning`, `scripts`, `server`, `llm`),
+  a live Commons search and a server start on an empty data directory.
+- Added later the same day: story and pacing prompts, a shared clip style, a quality report,
+  a video description, publishing ideas and background music. 24 tests pass; the music mix and
+  loudness measurement have not run through FFmpeg.
+- **Not run: everything that needs FFmpeg**, including `tests/studio.test.ts` (theme to video)
+  and the earlier production tests. No screen has been used in a browser.
+- Never called for real: Claude API (planning, fact-check, footage judging), xAI, Pexels, Pixabay.
+- Dependencies were installed with Node 22; the project requires 24 or newer. Run `npm ci` again
+  after upgrading.
 
 ## Visual milestone
 
@@ -51,16 +67,14 @@ Do not start a step without the owner's approval.
 
 ## Known limitations
 
-- Not tested on macOS. CI (`.github/workflows/ci.yml`) has never run: no remote yet.
+- Not fully tested on macOS. CI passed on Windows for the first commit; its macOS job never got
+  a runner.
 - No templates for line charts, borders changing over time, or pointer annotations on
   photographs.
 - Routes, the canal line, and the Ever Given's position and size are illustrations. The canal
   line is hand-placed; the Great Bitter Lake is not drawn as water (not in the coastline data).
 - The route check uses 50m coastlines, so small islands and narrow straits need a visual check.
-- Pictures are chosen and downloaded by hand.
-- No background music, sound effects or burned-in subtitles.
-- No script approval gate and no scene editing apart from the JSON file.
-- Review of library animations is CLI only.
+- No sound effects or burned-in subtitles.
 - Animations are reused across projects only when cue times and length also match.
 - The test script rests on one secondary source; see its `unverified` list.
 - "de Lesseps" and "Alois Negrelli" may be mispronounced; there is no pronunciation override.

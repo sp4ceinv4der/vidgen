@@ -19,14 +19,23 @@ export async function runTool(
   signal?: AbortSignal,
   timeoutMs = 10 * 60_000,
 ): Promise<string> {
+  return (await runToolWithLog(tool, args, signal, timeoutMs)).stdout;
+}
+
+/** Also returns what the tool reported on stderr, where analysis filters write their results. */
+export async function runToolWithLog(
+  tool: FfmpegTool,
+  args: string[],
+  signal?: AbortSignal,
+  timeoutMs = 10 * 60_000,
+): Promise<{ stdout: string; stderr: string }> {
   try {
-    const { stdout } = await exec(ffmpegPath(tool), args, {
+    return await exec(ffmpegPath(tool), args, {
       signal,
       timeout: Math.ceil(timeoutMs),
       killSignal: "SIGKILL",
       maxBuffer: 64 * 1024 * 1024,
     });
-    return stdout;
   } catch (error) {
     const failure = error as Error & { code?: number | string; killed?: boolean; stderr?: string };
     if (failure.name === "AbortError") throw new Error(`${tool} was cancelled`);

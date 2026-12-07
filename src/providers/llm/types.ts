@@ -5,10 +5,18 @@ import type { z } from "zod";
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
+export interface LlmImage {
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
+  /** Base64. */
+  data: string;
+}
+
 export interface LlmRequest<T> {
   model: string;
   system: string;
   prompt: string;
+  /** Pictures shown before the prompt; only for providers with supportsImages. */
+  images?: LlmImage[];
   /** The answer must match this. */
   schema: z.ZodType<T>;
   maxOutputTokens: number;
@@ -57,6 +65,7 @@ export interface LlmProvider {
   /** per_token costs money for each call; subscription counts against a plan's limits instead. */
   readonly billing: "per_token" | "subscription";
   readonly supportsTemperature: boolean;
+  readonly supportsImages?: boolean;
   /** Suggestions, best first. Other model ids can be configured. */
   readonly models: { id: string; name: string }[];
   /** Environment variable for the API key, if the provider needs one. */

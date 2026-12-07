@@ -2,6 +2,16 @@
   "prices": [
     {
       "provider": "xai",
+      "model": "grok-tts",
+      "unit": "character_mtok",
+      "price": 15,
+      "currency": "USD",
+      "effectiveDate": "2026-12-07",
+      "source": "https://docs.x.ai/developers/pricing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "provider": "xai",
       "model": "grok-imagine-video-1.5-lite",
       "unit": "second",
       "price": 0.02,

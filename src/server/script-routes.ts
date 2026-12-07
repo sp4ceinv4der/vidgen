@@ -15,7 +15,9 @@ import {
 import { paramsSchema, WORDS_PER_MINUTE, type Fact, type ScriptParams } from "../scriptwriting/model.ts";
 import { createProject, getProject } from "../services/projects.ts";
 import { getContact, researchSettingsSchema, setContact } from "../services/research-settings.ts";
-import { selectModel } from "../services/llm.ts";
+import { approveVersion, saveEdit } from "../scriptwriting/editing.ts";
+import { checkResults, factCheckEstimate, FACTCHECK_JOB, startFactCheck } from "../scriptwriting/factcheck.ts";
+import { priceOrNull, selectModel } from "../services/llm.ts";
 import {
   API,
   type EstimateInfo,
@@ -65,6 +67,43 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
     return { id };
   });
 
+  server.put(`${API}/projects/:id/script`, async (request) => {
+    const id = projectId(request.params);
+    return { version: saveEdit(llm, id, request.body) };
+  });
+  const versionBody = z.object({ version: z.number().int(), acknowledged: z.boolean().default(false) });
+  server.post(`${API}/projects/:id/script/factcheck`, async (request) => {
+    const id = projectId(request.params);
+    const { version } = versionBody.parse(request.body);
+    const found = db.select().from(scriptVersions).where(eq(scriptVersions.projectId, id)).all();
+    const chosen = found.find((v) => v.version === version);
+    if (!chosen) throw new Error("Unknown version");
+    startFactCheck(scripts, id, chosen.id);
+    return { id };
+  });
+  server.post(`${API}/projects/:id/script/approve`, async (request) => {
+    const id = projectId(request.params);
+    const { version, acknowledged } = versionBody.parse(request.body);
+    approveVersion(llm, id, version, acknowledged);
+    return { id };
+  });
+
+  const checking = (id: string, versionId: string) => {
+    const latest = scripts.queue
+      .list()
+      .filter((j) => j.type === FACTCHECK_JOB && (j.payload as { projectId: string }).projectId === id)
+      .at(-1);
+    const running = latest?.status === "queued" || latest?.status === "running";
+    const chapters = checkResults(scripts, id, versionId);
+    const unchecked = chapters.filter((c) => c === null).length;
+    return {
+      running,
+      error: latest?.status === "failed" && unchecked ? latest.lastError : null,
+      chapters,
+      costMicros: priceOrNull(() => factCheckEstimate(llm, unchecked)),
+    };
+  };
+
   server.get(`${API}/projects/:id/script`, async (request): Promise<ScriptPage> => {
     const project = getProject(db, idParams.parse(request.params).id);
     const asked = z.object({ version: z.coerce.number().int().optional() }).parse(request.query).version;
@@ -101,6 +140,7 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
     return {
       project: { id: project.id, title: project.title, topic: project.topic },
       run: run ? describeRun(run, db) : null,
+      check: version ? checking(project.id, version.id) : null,
       version: version
         ? {
             version: version.version,

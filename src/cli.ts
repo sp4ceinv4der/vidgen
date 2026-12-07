@@ -312,10 +312,12 @@ program
 program
   .command("key")
   .description("Save an API key on this machine (typed hidden, never shown)")
-  .argument("<provider>", "xai, anthropic or tavily")
+  .argument("<provider>", "xai, anthropic, tavily, pexels or pixabay")
   .action((provider: string) =>
     withApp(async (app) => {
-      if (!["xai", "anthropic", "tavily"].includes(provider)) throw new Error("Use xai, anthropic or tavily");
+      if (!["xai", "anthropic", "tavily", "pexels", "pixabay"].includes(provider)) {
+        throw new Error("Use xai, anthropic, tavily, pexels or pixabay");
+      }
       const key = await askSecret(`${provider} API key: `);
       if (!/^\S{8,400}$/.test(key)) throw new Error("That does not look like an API key; nothing was saved");
       app.llm.credentials.set(provider, key);
@@ -327,7 +329,7 @@ const mediaCommand = program.command("media").description("Pictures and footage 
 
 mediaCommand
   .command("add")
-  .argument("<file>", "mp4, mov, webm, jpg or png")
+  .argument("<file>", "mp4, mov, webm, jpg, png, or mp3, wav, m4a for music")
   .requiredOption("--origin <origin>", "stock, archival or own")
   .requiredOption("--licence <licence>", LICENCES.filter((l) => l !== "ai-generated").join(", "))
   .requiredOption("--credit <text>", "shown on screen")

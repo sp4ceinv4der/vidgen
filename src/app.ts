@@ -1,10 +1,11 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { openDatabase } from "./db/client.ts";
 import { JobQueue } from "./jobs/queue.ts";
 import { Worker } from "./jobs/worker.ts";
 import { resolveDataDir } from "./paths.ts";
 import { loadPriceBook } from "./pricing/pricing.ts";
-import { PARALLEL_TYPES, parallelHandlers, productionHandlers, type ProductionDeps } from "./production/pipeline.ts";
+import { PARALLEL_TYPES, parallelHandlers, PRODUCTION_TYPES, productionHandlers, type ProductionDeps } from "./production/pipeline.ts";
 import { defaultConcurrency, withTimeLimit } from "./production/resources.ts";
 import { FakeVideoProvider } from "./providers/fake.ts";
 import { XaiVideoProvider } from "./providers/xai.ts";
@@ -14,14 +15,20 @@ import { LlmRegistry } from "./providers/llm/types.ts";
 import { OpenAlexSearch } from "./providers/search/openalex.ts";
 import { TavilySearch } from "./providers/search/tavily.ts";
 import { WikipediaSearch } from "./providers/search/wikipedia.ts";
+import { PexelsSearch } from "./providers/stock/pexels.ts";
+import { PixabaySearch } from "./providers/stock/pixabay.ts";
+import { WikimediaSearch } from "./providers/stock/wikimedia.ts";
+import { planningHandlers, type PlanningDeps } from "./planning/engine.ts";
+import { factCheckHandlers } from "./scriptwriting/factcheck.ts";
 import { scriptHandlers, type ScriptDeps } from "./scriptwriting/engine.ts";
 import { getContact } from "./services/research-settings.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
 import { ClipRenderer } from "./render/clip.ts";
 import { PlaywrightSceneRenderer, type SceneRenderer } from "./render/renderer.ts";
 import { Credentials } from "./services/credentials.ts";
-import { VIDEO_JOB, videoJobHandler, type GenerationDeps } from "./services/generation.ts";
+import { VIDEO_JOB, VIDEO_SEND_JOB, videoJobHandler, type GenerationDeps } from "./services/generation.ts";
 import type { LlmDeps } from "./services/llm.ts";
+import { SpeechRouter } from "./services/speech.ts";
 import { KokoroEngine } from "./tts/kokoro.ts";
 import type { TtsEngine } from "./tts/types.ts";
 
@@ -74,16 +81,35 @@ export function createApp(
     db,
     dataDir,
     queue: deps.queue,
-    tts: options.tts ?? new KokoroEngine(modelDir),
+    tts: new SpeechRouter(options.tts ?? new KokoroEngine(modelDir), {
+      db,
+      dataDir,
+      prices: llm.prices,
+      apiKey: () => credentials.get("xai", "XAI_API_KEY"),
+    }),
     renderer: new ClipRenderer(options.renderer ?? withTimeLimit(new PlaywrightSceneRenderer(dataDir)), dataDir),
     log: options.log,
   };
+  const planning: PlanningDeps = {
+    llm,
+    production,
+    generation: deps,
+    // Footage libraries: every one that is ready is searched.
+    stock: [
+      new PexelsSearch({ apiKey: () => credentials.get("pexels", "PEXELS_API_KEY") }),
+      new PixabaySearch({ apiKey: () => credentials.get("pixabay", "PIXABAY_API_KEY") }),
+      new WikimediaSearch({ contact: () => getContact(db) }),
+    ],
+  };
   const productionJobs = productionHandlers(production, { pollMs: options.pollMs });
-  const scriptJobs = scriptHandlers(scripts);
-  const worker = new Worker(deps.queue, { [VIDEO_JOB]: videoJobHandler(deps), ...productionJobs, ...scriptJobs });
-  // Writes scripts only; the interface keeps this one running.
-  const scriptWorker = new Worker(deps.queue, scriptJobs);
-  // Never handles video.generate, so producing a script cannot call a video provider.
+  // Everything that is written or looked up: scripts, fact checks and scene plans.
+  const writingJobs = { ...scriptHandlers(scripts), ...factCheckHandlers(scripts), ...planningHandlers(planning) };
+  const video = videoJobHandler(deps);
+  const worker = new Worker(deps.queue, { [VIDEO_JOB]: video, [VIDEO_SEND_JOB]: video, ...productionJobs, ...writingJobs });
+  const writingWorker = new Worker(deps.queue, writingJobs);
+  // Only clips the owner confirmed in the interface; see VIDEO_SEND_JOB.
+  const clipWorker = new Worker(deps.queue, { [VIDEO_SEND_JOB]: video });
+  // Never handles video jobs, so producing a script cannot call a video provider.
   const productionWorker = new Worker(deps.queue, productionJobs);
 
   /**
@@ -116,5 +142,29 @@ export function createApp(
     await productionWorker.run({ untilIdle: true, signal });
   }
 
-  return { ...deps, llm, scripts, scriptWorker, production, modelDir, worker, productionWorker, runProduction, close: () => db.$client.close() };
+  /** The work the interface does while it is open. */
+  async function serveWork(signal: AbortSignal): Promise<void> {
+    const productions = async () => {
+      while (!signal.aborted) {
+        if (deps.queue.pending(PRODUCTION_TYPES) > 0) await runProduction({ signal });
+        else await sleep(1_000, undefined, { signal }).catch(() => {});
+      }
+    };
+    await Promise.all([writingWorker.run({ signal }), clipWorker.run({ signal }), productions()]);
+  }
+
+  return {
+    ...deps,
+    generation: deps,
+    llm,
+    scripts,
+    planning,
+    production,
+    modelDir,
+    worker,
+    productionWorker,
+    runProduction,
+    serveWork,
+    close: () => db.$client.close(),
+  };
 }

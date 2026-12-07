@@ -23,10 +23,37 @@ https://claude.ai/artifact/UPbSm14LpGp1cPiEoTCwV8).
 | # | Scope | State |
 | --- | --- | --- |
 | 1 | Server, live updates, app shell, read-only documentary list | Done |
-| 2 | Script import, production worker in the server, workspace | Not started |
-| 3 | Scene review | Not started |
-| 4 | Production monitor | Not started |
-| 5 | Files and settings | Settings done (script writing, budget); Files not started |
+| 2 | Production worker in the server | Done; importing script files is not |
+| 3 | Scene review | Done |
+| 4 | Production monitor | Done |
+| 5 | Files and settings | Done |
 
-Writing a script from a theme and reading it are built (`docs/SCRIPTWRITING.md`). The server runs
-script jobs only; videos are still produced from the command line.
+A theme can be taken to a finished video in the interface (`docs/SCRIPTWRITING.md`). While it is
+open, the server runs script, fact-check, planning and production jobs, including unfinished
+productions started from the command line. It sends only generated clips confirmed in the
+interface; those queued with `generate` still wait for `work`.
+
+The screens follow the approved design's content, not its exact layout. `/files/` serves the
+data directory's `projects/` and `library/` folders only.
+
+## Narrator and thumbnail
+
+The narrator voice is picked under Options on the first screen, where a sample can be played. The voice can be
+changed on the Scenes page before planning, because scene lengths are
+measured with it. To change it afterwards, plan the scenes again.
+
+The Production page makes a 1280x720 thumbnail from a picture or footage frame shown in the
+video (or a picture you added yourself with `media add`) and 2 to 5 words. It is saved beside
+the video as `thumbnail.jpg`.
+
+Grok voices (marked "paid") also offer a delivery: calm, documentary or dramatic. For the last
+two the script writer's model places pause and emphasis tags while scenes are planned; words
+are never changed and tags never reach the subtitles. Each spoken line is budgeted before it is
+sent and kept in `cache/speech`, so it is paid for once. The price is in `config/pricing.json`.
+
+## Language
+
+The switch in the sidebar changes the interface between English and Ukrainian (kept in the
+browser). New text goes through `t()` in `web/src/lib/i18n.ts` with its translation in
+`uk.ts`; a test checks that none is missing. Error messages and the quality report come from
+the server in English. The script's language is a separate option of each documentary.

@@ -7,7 +7,7 @@ import type { VideoRequest } from "../providers/types.ts";
 const priceSchema = z.object({
   provider: z.string(),
   model: z.string(),
-  unit: z.enum(["second", "request", "input_mtok", "output_mtok", "cache_read_mtok", "cache_write_mtok"]),
+  unit: z.enum(["second", "request", "input_mtok", "output_mtok", "cache_read_mtok", "cache_write_mtok", "character_mtok"]),
   price: z.number().nonnegative(),
   resolution: z.string().optional(),
   currency: z.literal("USD"),
@@ -60,6 +60,20 @@ export function estimateCost(
   if (!price) return undefined;
   const units = price.unit === "second" ? request.durationSeconds : 1;
   return { micros: toMicros(price.price * units), price };
+}
+
+/** A price per million characters, applied to this many; undefined when there is none. */
+export function characterCost(
+  prices: PriceBook,
+  provider: string,
+  model: string,
+  characters: number,
+  today = new Date().toISOString().slice(0, 10),
+): number | undefined {
+  const price = prices
+    .filter((p) => p.provider === provider && p.model === model && p.unit === "character_mtok" && p.effectiveDate <= today)
+    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0]?.price;
+  return price === undefined ? undefined : Math.ceil(characters * price);
 }
 
 /** Prices per million tokens. */

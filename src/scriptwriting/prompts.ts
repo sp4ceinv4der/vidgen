@@ -51,7 +51,16 @@ no working notes. For each chapter list the facts it will rest on. For each fact
 - quote: a short passage copied exactly, character for character, from that source, which
   supports the statement. A fact whose quote is not found in its source is discarded.
 Prefer primary, academic and institutional sources. Where sources disagree, say so with a
-"disputed" fact. Aim for several facts per chapter from different sources.`;
+"disputed" fact. Aim for several facts per chapter from different sources.
+
+Shape the chapters as one story:
+1. hook and context: open on an intriguing question, contradiction or unexpected fact, then say
+   what the viewer needs to know and why it matters;
+2. investigation (most chapters): the mechanisms, events and evidence, each chapter raising a
+   question the next one answers;
+3. revelation (near the end): the most important discovery or explanation;
+4. conclusion (the last chapter): what it means.
+Say in each chapter's purpose which of these it does. Choose a hook that a listed fact supports.`;
 }
 
 export function chapterPrompt(
@@ -60,10 +69,20 @@ export function chapterPrompt(
   index: number,
   previousEnding: string,
   words: number,
+  opening = "",
 ): string {
   const chapter = outline.chapters[index]!;
   const plan = outline.chapters.map((c, i) => `${i + 1}. ${c.title}: ${c.purpose}`).join("\n");
   const facts = chapter.facts.map((f: Fact) => `${f.id} [${f.kind}] ${f.statement}`).join("\n");
+  const role =
+    index === 0
+      ? `This chapter is the hook and context. The first two sentences (5 to 15 seconds) pose an
+intriguing question, contradiction or unexpected fact from the list below. No greeting, no "in
+this video", no announcing the topic. Then give the background and why it matters.`
+      : index === outline.chapters.length - 1
+        ? `This is the conclusion. Give a meaningful takeaway${opening ? ` and call back to the opening ("${opening}")` : ""}.
+No summary of everything said, no "thanks for watching", no asking to like or subscribe.`
+        : "Follow this chapter's purpose in the story, and leave a reason to keep watching.";
   return `${brief(p)}
 Documentary: ${outline.title}
 ${outline.summary}
@@ -77,6 +96,12 @@ ${facts || "(none: this chapter may only introduce, connect or reflect, without 
 
 Write the narration of chapter ${index + 1}, about ${words} words, as words to be spoken aloud: no
 headings, lists or stage directions, and sentences under 40 words. State only the facts listed.
+${role}
+Write the way a confident, curious person talks: one main idea per paragraph, concrete examples,
+every statistic given something to compare it with, no repetition and no stock transitions such
+as "but that is not all" or "now let us turn to". Every 50 to 100 words, change the pace with a
+question, a surprise or a short sentence. Before an important revelation, use a short sentence
+that lets it land.
 Word estimates, interpretations, disputes and hypotheses so that listeners hear that they are
 not settled. For each paragraph list the ids of the facts it states. In productionNotes, suggest
 what could be shown on screen.`;

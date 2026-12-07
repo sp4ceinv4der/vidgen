@@ -17,6 +17,11 @@ import { ProviderError, videoRequestSchema, type VideoRequest } from "../provide
 import { getProject } from "./projects.ts";
 
 export const VIDEO_JOB = "video.generate";
+/**
+ * The same work, for clips the owner has already confirmed in the interface, which sends them
+ * itself. Clips queued from the command line wait for `work`.
+ */
+export const VIDEO_SEND_JOB = "video.send";
 
 /** How long to wait for a provider before stopping; the job can be retried to ask again. */
 const GIVE_UP_MS = 30 * 60_000;
@@ -39,6 +44,7 @@ export async function requestVideo(
   projectId: string,
   input: VideoRequest,
   wanted: { provider?: string; model?: string } = {},
+  jobType: typeof VIDEO_JOB | typeof VIDEO_SEND_JOB = VIDEO_JOB,
 ) {
   getProject(deps.db, projectId);
   const request = videoRequestSchema.parse(input);
@@ -63,8 +69,8 @@ export async function requestVideo(
       .get();
     // Extra attempts ride out provider outages; backoff is capped at five minutes.
     const job = deps.queue.enqueue(
-      VIDEO_JOB,
-      { generationId },
+      jobType,
+      { generationId, projectId },
       { idempotencyKey: `video:${generationId}`, maxAttempts: 8 },
     );
     return { generation, job };

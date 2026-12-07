@@ -291,7 +291,7 @@ export const scriptChapters = sqliteTable(
  */
 export const media = sqliteTable("media", {
   hash: text("hash").primaryKey(),
-  kind: text("kind", { enum: ["video", "image"] }).notNull(),
+  kind: text("kind", { enum: ["video", "image", "audio"] }).notNull(),
   relativePath: text("relative_path").notNull().unique(),
   origin: text("origin", { enum: ["stock", "archival", "own", "generated"] }).notNull(),
   licence: text("licence").notNull(),
@@ -309,3 +309,48 @@ export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).$type<unknown>().notNull(),
 });
+
+/** The result of fact-checking one chapter as it then read; the key is a hash of that. */
+export const factChecks = sqliteTable("fact_checks", {
+  key: text("key").primaryKey(),
+  projectId: text("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  issues: text("issues", { mode: "json" }).$type<unknown[]>().notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+/** The scenes planned from one approved script version. */
+export const scenePlans = sqliteTable(
+  "scene_plans",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    versionId: text("version_id")
+      .notNull()
+      .references(() => scriptVersions.id, { onDelete: "cascade" }),
+    jobId: text("job_id").notNull(),
+    voice: text("voice", { mode: "json" }).$type<{ id: string; speed: number }>().notNull(),
+    chaptersPlanned: integer("chapters_planned").notNull().default(0),
+    retryApprovedAt: integer("retry_approved_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("scene_plans_project_idx").on(t.projectId)],
+);
+
+export const plannedScenes = sqliteTable(
+  "planned_scenes",
+  {
+    id: text("id").primaryKey(),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => scenePlans.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    /** The scene id used in production; narration is cached under it. */
+    key: text("key").notNull(),
+    data: text("data", { mode: "json" }).$type<unknown>().notNull(),
+  },
+  (t) => [uniqueIndex("planned_scenes_key_idx").on(t.planId, t.key)],
+);

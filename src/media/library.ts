@@ -19,8 +19,8 @@ export const GENERATED_LABEL = "Illustrative reconstruction (AI-generated)";
 /** Only these are accepted. Anything else, including unknown terms, is refused. */
 export const LICENCES = ["public-domain", "cc0", "cc-by", "pexels", "pixabay", "own", "ai-generated"] as const;
 
-const TYPES: Record<string, "video" | "image"> = {
-  mp4: "video", mov: "video", webm: "video", jpg: "image", png: "image",
+const TYPES: Record<string, "video" | "image" | "audio"> = {
+  mp4: "video", mov: "video", webm: "video", jpg: "image", png: "image", mp3: "audio", wav: "audio", m4a: "audio",
 };
 
 const infoSchema = z
@@ -66,10 +66,15 @@ export async function addMedia(deps: { db: Db; dataDir: string }, file: string, 
   if (known && existsSync(toAbsolute(deps.dataDir, known.relativePath))) return known;
 
   const found = await probe(file);
-  const picture = found.streams.find((s) => s.codec_type === "video");
-  if (!picture?.width || !picture.height) throw new Error(`No picture could be read from ${path.basename(file)}`);
+  const picture = kind === "audio" ? undefined : found.streams.find((s) => s.codec_type === "video");
+  if (kind !== "audio" && (!picture?.width || !picture.height)) {
+    throw new Error(`No picture could be read from ${path.basename(file)}`);
+  }
+  if (kind === "audio" && !found.streams.some((s) => s.codec_type === "audio")) {
+    throw new Error(`No sound could be read from ${path.basename(file)}`);
+  }
   const seconds = Number(found.format.duration);
-  if (kind === "video" && !(seconds > 0)) throw new Error("The footage has no readable length");
+  if (kind !== "image" && !(seconds > 0)) throw new Error("The file has no readable length");
 
   await mkdir(path.dirname(destination), { recursive: true });
   const partial = `${destination}.part`;
@@ -87,9 +92,9 @@ export async function addMedia(deps: { db: Db; dataDir: string }, file: string, 
       hash,
       kind,
       relativePath,
-      width: picture.width,
-      height: picture.height,
-      durationSeconds: kind === "video" ? seconds : null,
+      width: picture?.width ?? 0,
+      height: picture?.height ?? 0,
+      durationSeconds: kind === "image" ? null : seconds,
       createdAt: Date.now(),
     })
     .returning()
@@ -133,5 +138,10 @@ export function resolveMedia(db: Db, dataDir: string, script: Script): Script {
     }
     return object;
   };
-  return { ...script, scenes: script.scenes.map((scene) => ({ ...scene, visual: walk(scene.visual) as typeof scene.visual })) };
+  const music = script.music && { ...script.music, credit: lookUp(db, dataDir, script.music.source).credit };
+  return {
+    ...script,
+    ...(music && { music }),
+    scenes: script.scenes.map((scene) => ({ ...scene, visual: walk(scene.visual) as typeof scene.visual })),
+  };
 }
