@@ -43,7 +43,7 @@ export function describeVideo(script: Script, timeline: Timeline): string {
     chapters.length >= 3 && `Chapters\n${chapters.join("\n")}`,
     `Sources\n${script.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n")}`,
     credits.length > 0 && `Footage, images and music\n${credits.map((c) => `- ${c}`).join("\n")}`,
-    `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations, labelled on screen; they are not footage of real events." : ""}`,
+    `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations; they are not footage of real events." : ""}`,
   ];
   return `${sections.filter(Boolean).join("\n\n")}\n`;
 }

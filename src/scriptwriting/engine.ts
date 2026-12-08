@@ -221,10 +221,14 @@ export function scriptHandlers(deps: ScriptDeps): Record<string, JobHandler> {
           maxOutputTokens: LIMITS.chapter,
           signal,
         });
-        const known = new Set(planned.facts.map((f) => f.id));
+        const every = new Map(state.outline.chapters.flatMap((c) => c.facts).map((f) => [f.id, f]));
+        const last = index === state.outline.chapters.length - 1;
+        const known = new Set(last ? every.keys() : planned.facts.map((f) => f.id));
+        // Facts the conclusion restates from earlier chapters come with it, to be checked.
+        const restated = written.paragraphs.flatMap((p) => p.facts).filter((id) => known.has(id));
         const chapter: Chapter = {
           title: planned.title,
-          facts: planned.facts,
+          facts: [...new Set([...planned.facts, ...restated.map((id) => every.get(id)!)])],
           notes: written.productionNotes,
           paragraphs: written.paragraphs.map((p) => ({ text: p.text, facts: p.facts.filter((id) => known.has(id)) })),
         };

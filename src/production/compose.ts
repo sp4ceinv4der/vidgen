@@ -39,7 +39,7 @@ export function segmentArgs(spec: SegmentSpec, destination: string): string[] {
   // Whole frames in a 1/fps time base: any rounding would add up over many joined segments.
   const finish: string[] = [`settb=1/${fps}`, "setpts=N"];
   if (!previous) finish.push("fade=t=in:st=0:d=0.5");
-  if (spec.last) finish.push(`fade=t=out:st=${frames / fps - 1}:d=1`);
+  if (spec.last) finish.push(`fade=t=out:st=${frames / fps - 1.5}:d=1.5`);
   finish.push("format=yuv420p");
 
   const filters = previous
@@ -100,6 +100,7 @@ export async function writeNarrationTrack(timeline: Timeline, narrations: string
     };
 
     for (const [i, file] of narrations.entries()) {
+      if (!file) continue; // a silent scene
       const wav = await readFile(file);
       const sampleRate = wav.readUInt32LE(24);
       if (!rate) {

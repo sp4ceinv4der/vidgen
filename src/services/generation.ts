@@ -207,6 +207,8 @@ export async function reviewClip(
   generationId: string,
   verdict: "approved" | "rejected",
   note?: string,
+  /** An approved clip this one takes the place of, so it does not count against the limit. */
+  replacing?: string,
 ): Promise<Media | undefined> {
   const generation = deps.db.select().from(generations).where(eq(generations.id, generationId)).get();
   if (!generation) throw new Error(`Unknown generation ${generationId}`);
@@ -230,9 +232,9 @@ export async function reviewClip(
     .from(generations)
     .where(and(eq(generations.projectId, generation.projectId), eq(generations.reviewStatus, "approved")))
     .all()
-    .filter((g) => g.id !== generationId).length;
+    .filter((g) => g.id !== generationId && g.id !== replacing).length;
   if (approved >= maxApprovedClipsPerProject) {
-    throw new Error(`This documentary already has ${approved} approved AI clips, the most allowed`);
+    throw new Error(`This documentary already has ${approved} approved AI clips, the most allowed. You can raise the limit in Settings.`);
   }
   const { prompt } = videoRequestSchema.parse(generation.request);
   const item = await addMedia(deps, toAbsolute(deps.dataDir, asset.relativePath), {

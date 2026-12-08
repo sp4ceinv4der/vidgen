@@ -1,6 +1,8 @@
 import { t } from "../lib/i18n.ts";
-import { useState } from "react";
 import type { ProductionInfo } from "../../../src/server/contract.ts";
+import { costText } from "../components/CostSummary.tsx";
+import { PublishingKit } from "../components/PublishingKit.tsx";
+import { Thumbnails } from "../components/Thumbnails.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { date } from "../lib/format.ts";
 import { send } from "../lib/send.ts";
@@ -56,6 +58,7 @@ export function Production() {
                 {message}
               </p>
             ))}
+            <p className="muted">{costText(p.cost)}</p>
             {p.videoUrl && <video src={p.videoUrl} controls preload="metadata" />}
             <div className="actions">
               {active && (
@@ -77,12 +80,12 @@ export function Production() {
                 <button
                   disabled={busy}
                   onClick={() => {
-                    if (window.confirm(t("Ask the script writer's model for titles, thumbnail ideas and a pinned comment? It makes one model call."))) {
+                    if (window.confirm(t("Ask the script writer's model for titles, a description, hashtags, tags and a pinned comment? It makes one model call."))) {
                       void run(() => send("POST", `/projects/${p.projectId}/publishing-ideas`));
                     }
                   }}
                 >
-                  {t("Suggest titles")}
+                  {t("Write publishing kit")}
                 </button>
               )}
               {p.videoUrl && (
@@ -109,25 +112,8 @@ export function Production() {
                 <p className="muted">{t("These checks cannot see the picture. Watch the video before publishing.")}</p>
               </details>
             )}
-            {p.ideas && (
-              <details>
-                <summary>{t("Title and thumbnail ideas")}</summary>
-                <ul>
-                  {p.ideas.titles.map((title) => (
-                    <li key={title}>{title}</li>
-                  ))}
-                </ul>
-                <ul>
-                  {p.ideas.thumbnails.map((idea) => (
-                    <li key={idea.words}>
-                      <strong>{idea.words}</strong>: {idea.picture}
-                    </li>
-                  ))}
-                </ul>
-                <p>{t("Pinned comment: {text}", { text: p.ideas.pinnedComment })}</p>
-              </details>
-            )}
-            {p.videoUrl && <ThumbnailMaker production={p} reload={reload} />}
+            <PublishingKit production={p} />
+            {p.videoUrl && <Thumbnails production={p} reload={reload} />}
             {p.log.length > 0 && (
               <details>
                 <summary>{t("Log")}</summary>
@@ -138,51 +124,5 @@ export function Production() {
         );
       })}
     </>
-  );
-}
-
-function ThumbnailMaker({ production: p, reload }: { production: ProductionInfo; reload: () => void }) {
-  const { busy, failure, run } = useAction(reload);
-  const [source, setSource] = useState("");
-  const [words, setWords] = useState("");
-  const picture = source || p.pictures[0]?.source;
-
-  return (
-    <details>
-      <summary>{t("Thumbnail")}</summary>
-      {p.pictures.length === 0 ? (
-        <p className="muted">{t("This video shows no pictures or footage to make a thumbnail from.")}</p>
-      ) : (
-        <div className="actions">
-          <select aria-label={t("Thumbnail picture")} value={picture} onChange={(e) => setSource(e.target.value)}>
-            {p.pictures.map((x, i) => (
-              <option key={x.source} value={x.source}>
-                {i + 1}. {x.title.slice(0, 70)}
-              </option>
-            ))}
-          </select>
-          <input aria-label={t("Thumbnail words")} placeholder={t("2 to 5 words")} value={words} maxLength={40} onChange={(e) => setWords(e.target.value)} />
-          <button
-            disabled={busy || !words.trim()}
-            onClick={() => void run(() => send("POST", `/projects/${p.projectId}/thumbnail`, { source: picture, words }))}
-          >
-            {t("Make thumbnail")}
-          </button>
-        </div>
-      )}
-      {failure && (
-        <p className="banner" role="alert">
-          {failure}
-        </p>
-      )}
-      {p.thumbnailUrl && (
-        <>
-          <img className="thumbnail" src={p.thumbnailUrl} alt={t("Thumbnail")} />
-          <a href={p.thumbnailUrl} download="thumbnail.jpg">
-            {t("Download thumbnail")}
-          </a>
-        </>
-      )}
-    </details>
   );
 }

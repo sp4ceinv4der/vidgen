@@ -1,6 +1,7 @@
 import { serverText, t } from "../lib/i18n.ts";
 import { useState } from "react";
 import type { ClipEstimate, SceneInfo, ScenesPage } from "../../../src/server/contract.ts";
+import { costText } from "../components/CostSummary.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { ProjectTabs } from "../components/ProjectTabs.tsx";
 import { SceneCard } from "../components/SceneCard.tsx";
@@ -34,7 +35,7 @@ export function Scenes({ id }: { id: string }) {
 
   function startPlan() {
     const cost = data!.planCostMicros ? ` ${t("Model calls cost at most about {cost}.", { cost: money(data!.planCostMicros) })}` : "";
-    const replace = plan ? ` ${t("The current scenes and your changes to them are replaced.")}` : "";
+    const replace = plan ? ` ${t("The current scenes are replaced. Footage and approved AI clips you already have are used again where they fit the narration.")}` : "";
     const speech = isPaid(narrator) ? ` ${t("Grok narration is charged too, per character.")}` : "";
     if (window.confirm(`${t("Plan the scenes and search for footage?")}${cost}${speech}${replace}`)) {
       void act("scenes/plan", { voice: narrator, delivery });
@@ -43,6 +44,7 @@ export function Scenes({ id }: { id: string }) {
 
   async function produce() {
     const { label, ...output } = SIZES[size]!;
+    if (!window.confirm(`${t("Produce the video?")}\n\n${costText(data!.cost)}`)) return;
     await run(async () => {
       await send("POST", `/projects/${id}/produce`, { ...output, ...(music && { music }) });
       window.location.hash = "#/production";
@@ -77,6 +79,8 @@ export function Scenes({ id }: { id: string }) {
               : t("No scenes yet")}
         </h2>
         {blocked && <p className="muted">{serverText(blocked)}</p>}
+        {plan && <p className="muted">{costText(data.cost)}</p>}
+        {working && <p className="pending">{t("Scene buttons are locked while planning runs. Cancel to change scenes now; Try again then carries on where it stopped.")}</p>}
         {plan?.stale && <p className="pending">{t("The script changed after these scenes were planned. Plan them again.")}</p>}
         {plan?.error && plan.status !== "done" && (
           <p className={plan.status === "failed" ? "banner" : "pending"}>{plan.error}</p>
@@ -104,6 +108,18 @@ export function Scenes({ id }: { id: string }) {
           {!working && !blocked && (
             <button className={plan ? "" : "primary"} disabled={busy} onClick={startPlan}>
               {plan ? t("Plan again") : t("Plan scenes")}
+            </button>
+          )}
+          {plan && !working && !plan.stale && !blocked && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t("Rewrite the words on the text cards so they tell the story with the sound off? Footage, clips, maps and charts stay as they are. This is one call to the writing model."))) {
+                  void act("scenes/cards");
+                }
+              }}
+            >
+              {t("Rewrite on-screen text")}
             </button>
           )}
           {working && (
@@ -142,19 +158,19 @@ export function Scenes({ id }: { id: string }) {
       </section>
 
       {plan?.status === "done" && <Suggestions id={id} scenes={plan.scenes} providers={data.videoProviders} reload={reload} />}
-      {plan && <Chapters id={id} scenes={plan.scenes} reload={reload} locked={working} />}
+      {plan && <Chapters id={id} scenes={plan.scenes} providers={data.videoProviders} reload={reload} locked={working} />}
     </>
   );
 }
 
-function Chapters(props: { id: string; scenes: SceneInfo[]; reload: () => void; locked: boolean }) {
-  const { id, scenes, reload, locked } = props;
+function Chapters(props: { id: string; scenes: SceneInfo[]; providers: string[]; reload: () => void; locked: boolean }) {
+  const { id, scenes, providers, reload, locked } = props;
   return (
     <>
       {scenes.map((scene, i) => (
         <div key={scene.key}>
           {scene.chapter !== scenes[i - 1]?.chapter && <h2 className="chapter">{scene.chapter}</h2>}
-          <SceneCard id={id} number={i + 1} scene={scene} reload={reload} locked={locked} />
+          <SceneCard id={id} number={i + 1} scene={scene} providers={providers} reload={reload} locked={locked} />
         </div>
       ))}
     </>
@@ -166,7 +182,9 @@ function Suggestions(props: { id: string; scenes: SceneInfo[]; providers: string
   const { id, scenes, providers, reload } = props;
   const { busy, failure, run } = useAction(reload);
   const [provider, setProvider] = useState(providers[0] ?? "");
-  const waiting = scenes.filter((s) => s.source === "animation" && s.clip && ["suggested", "failed"].includes(s.clip.status));
+  const waiting = scenes.filter(
+    (s) => s.clip && (s.source === "animation" || s.clip.replacement) && ["suggested", "failed"].includes(s.clip.status),
+  );
   const review = scenes.filter((s) => s.clip?.status === "ready").length;
   const sending = scenes.filter((s) => s.clip?.status === "sending").length;
   if (!waiting.length && !review && !sending) return null;
@@ -183,7 +201,7 @@ function Suggestions(props: { id: string; scenes: SceneInfo[]; providers: string
     <section className="panel progress">
       <h2>{t("Generated clips")}</h2>
       <p className="muted">
-        {waiting.length > 0 && `${t("{n} scenes have no good library footage and suggest a generated clip.", { n: waiting.length })} `}
+        {waiting.length > 0 && `${t("{n} scenes have a generated clip waiting to be sent.", { n: waiting.length })} `}
         {sending > 0 && `${t("{n} being generated.", { n: sending })} `}
         {review > 0 && `${t("{n} waiting for your review below.", { n: review })} `}
         {t("Nothing is sent or used without your approval.")}

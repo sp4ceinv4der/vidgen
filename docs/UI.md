@@ -42,9 +42,15 @@ The narrator voice is picked under Options on the first screen, where a sample c
 changed on the Scenes page before planning, because scene lengths are
 measured with it. To change it afterwards, plan the scenes again.
 
-The Production page makes a 1280x720 thumbnail from a picture or footage frame shown in the
-video (or a picture you added yourself with `media add`) and 2 to 5 words. It is saved beside
-the video as `thumbnail.jpg`.
+On the Production page, "Write publishing kit" makes one model call for titles, the opening of the
+description, hashtags, tags and a pinned comment. Chapters, sources, credits and the AI
+disclosure in that description come from the produced video, not the model.
+
+"Suggest three thumbnails" draws 1280x720 thumbnails locally from the frames with the most
+contrast and colour; it cannot tell what they show. Each can be redrawn with another picture of
+the video (or one added with `media add`), 2 to 5 words, and a layout: big words, a huge number,
+or a circle and arrow placed by clicking. A suggested number must be one the narration states.
+They are saved beside the video as `thumbnail.jpg`, `thumbnail-2.jpg` and `thumbnail-3.jpg`.
 
 Grok voices (marked "paid") also offer a delivery: calm, documentary or dramatic. For the last
 two the script writer's model places pause and emphasis tags while scenes are planned; words

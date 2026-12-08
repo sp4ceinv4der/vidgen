@@ -1,5 +1,6 @@
 window.TEMPLATES.bars = (T) => {
   const { visual, stage, el, place, at, enter, grow, count, header, footnote, colour } = T;
+  T.sheet();
   header(visual);
   const unit = place(el(stage, "label", visual.unit), { left: 120, top: 300, color: "var(--ink-soft)" });
   unit.dataset.text = visual.unit;

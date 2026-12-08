@@ -15,18 +15,22 @@ import { LlmRegistry } from "./providers/llm/types.ts";
 import { OpenAlexSearch } from "./providers/search/openalex.ts";
 import { TavilySearch } from "./providers/search/tavily.ts";
 import { WikipediaSearch } from "./providers/search/wikipedia.ts";
+import { LibraryOfCongressSearch } from "./providers/stock/loc.ts";
+import { NasaSearch } from "./providers/stock/nasa.ts";
 import { PexelsSearch } from "./providers/stock/pexels.ts";
 import { PixabaySearch } from "./providers/stock/pixabay.ts";
 import { WikimediaSearch } from "./providers/stock/wikimedia.ts";
 import { planningHandlers, type PlanningDeps } from "./planning/engine.ts";
 import { factCheckHandlers } from "./scriptwriting/factcheck.ts";
 import { scriptHandlers, type ScriptDeps } from "./scriptwriting/engine.ts";
+import { retellHandlers } from "./scriptwriting/retell.ts";
 import { getContact } from "./services/research-settings.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
 import { ClipRenderer } from "./render/clip.ts";
 import { PlaywrightSceneRenderer, type SceneRenderer } from "./render/renderer.ts";
 import { Credentials } from "./services/credentials.ts";
 import { VIDEO_JOB, VIDEO_SEND_JOB, videoJobHandler, type GenerationDeps } from "./services/generation.ts";
+import { createCutter, type Cutter } from "./media/cutout.ts";
 import type { LlmDeps } from "./services/llm.ts";
 import { SpeechRouter } from "./services/speech.ts";
 import { KokoroEngine } from "./tts/kokoro.ts";
@@ -40,6 +44,7 @@ export function createApp(
     log?: (message: string) => void;
     tts?: TtsEngine;
     renderer?: SceneRenderer;
+    cutter?: Cutter;
   } = {},
 ) {
   const dataDir = resolveDataDir(options.dataDir);
@@ -94,16 +99,19 @@ export function createApp(
     llm,
     production,
     generation: deps,
+    cutter: options.cutter ?? createCutter(modelDir, path.join(dataDir, "cache", "cutouts")),
     // Footage libraries: every one that is ready is searched.
     stock: [
       new PexelsSearch({ apiKey: () => credentials.get("pexels", "PEXELS_API_KEY") }),
       new PixabaySearch({ apiKey: () => credentials.get("pixabay", "PIXABAY_API_KEY") }),
       new WikimediaSearch({ contact: () => getContact(db) }),
+      new NasaSearch(),
+      new LibraryOfCongressSearch({ contact: () => getContact(db) }),
     ],
   };
   const productionJobs = productionHandlers(production, { pollMs: options.pollMs });
   // Everything that is written or looked up: scripts, fact checks and scene plans.
-  const writingJobs = { ...scriptHandlers(scripts), ...factCheckHandlers(scripts), ...planningHandlers(planning) };
+  const writingJobs = { ...scriptHandlers(scripts), ...factCheckHandlers(scripts), ...retellHandlers(scripts), ...planningHandlers(planning) };
   const video = videoJobHandler(deps);
   const worker = new Worker(deps.queue, { [VIDEO_JOB]: video, [VIDEO_SEND_JOB]: video, ...productionJobs, ...writingJobs });
   const writingWorker = new Worker(deps.queue, writingJobs);

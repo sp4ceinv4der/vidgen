@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toScenes } from "../src/planning/engine.ts";
 import type { Plan } from "../src/planning/model.ts";
-import { checkVisual } from "../src/planning/visuals.ts";
+import { joinRepeats } from "../src/planning/produce.ts";
+import { checkVisual, textCard } from "../src/planning/visuals.ts";
+import { framing } from "../src/render/clip.ts";
+import { LibraryOfCongressSearch } from "../src/providers/stock/loc.ts";
+import { exifSeconds, NasaSearch } from "../src/providers/stock/nasa.ts";
 import { PexelsSearch } from "../src/providers/stock/pexels.ts";
 import { commonsLicence, WikimediaSearch } from "../src/providers/stock/wikimedia.ts";
 import { MAX_SENTENCE, splitSentences } from "../src/scriptwriting/sentences.ts";
@@ -31,6 +35,10 @@ test("puts only figures from the script on screen, and keeps cues inside the sce
 
   const invented = checkVisual({ template: "bars", json: bars(5000) }, 2, "About 3 ships.");
   assert.match((invented as { problem: string }).problem, /5000 is not in the script/);
+  for (const written of ["About 3 ships; 1.7 million km of cable.", "3 ships and 1.7-million km."]) {
+    assert.ok("visual" in checkVisual({ template: "bars", json: bars(1_700_000) }, 2, written), written);
+  }
+  assert.ok("problem" in checkVisual({ template: "bars", json: bars(1_700_000) }, 2, "3 ships, 1.7 km."));
   assert.ok("problem" in checkVisual({ template: "compare", json: "{}" }, 1, ""));
   assert.ok("problem" in checkVisual({ template: "bars", json: "not json" }, 1, ""));
 });
@@ -119,4 +127,72 @@ test("takes the Pexels file that fills the frame and names the videographer", as
   assert.equal(item!.fileUrl, "https://v.example/1920.mp4");
   assert.equal(item!.title, "cargo ship in a canal");
   assert.equal(item!.credit, "Video: Ann / Pexels");
+});
+
+const routes = (answers: Record<string, unknown>) =>
+  (async (input: string | URL) => {
+    const address = String(input);
+    const key = Object.keys(answers).find((part) => address.includes(part));
+    return key ? new Response(JSON.stringify(answers[key])) : new Response("", { status: 404 });
+  }) as typeof fetch;
+
+test("takes only NASA's own material, with a rendition that fills the frame", async () => {
+  assert.deepEqual([exifSeconds("12.5 s"), exifSeconds("0:01:05"), exifSeconds(undefined)], [12.5, 65, undefined]);
+  const item = (nasa_id: string, extra: object = {}) => ({
+    href: `https://images-assets.nasa.gov/video/${nasa_id}/collection.json`,
+    data: [{ nasa_id, title: "Ocean", center: "GSFC", ...extra }],
+    links: [{ href: `http://images-assets.nasa.gov/video/${nasa_id}/a~thumb.jpg`, render: "image" }],
+  });
+  const nasa = new NasaSearch({
+    fetcher: routes({
+      "/search": { collection: { items: [item("own one"), item("other", { secondary_creator: "NOAA/C. German (WHOI)" })] } },
+      "collection.json": ["http://x.example/a~orig.mp4", "http://x.example/a~medium.mp4", "http://x.example/metadata.json"],
+      "metadata.json": { "QuickTime:Duration": "0:00:40", "QuickTime:ImageWidth": 3840, "QuickTime:ImageHeight": 2160 },
+    }),
+  });
+  const found = await nasa.search("ocean", "video");
+  assert.equal(found.length, 1);
+  assert.deepEqual(
+    [found[0]!.fileUrl, found[0]!.width, found[0]!.height, found[0]!.durationSeconds, found[0]!.credit],
+    ["https://x.example/a~medium.mp4", 1280, 720, 40, "NASA/GSFC"],
+  );
+});
+
+test("takes Library of Congress pictures only when no restrictions are known", async () => {
+  const picture = (rights: string) => ({
+    item: { rights_advisory: [rights], contributor_names: ["Ann"] },
+    resources: [{ files: [[{ url: "//tile.loc.gov/a.jpg", mimetype: "image/jpeg", width: 1600, height: 1200 }]] }],
+  });
+  const library = new LibraryOfCongressSearch({
+    spacingMs: 0,
+    fetcher: routes({
+      "/photos/": { results: ["1", "2"].map((n) => ({ id: `http://www.loc.gov/item/${n}/`, title: `Cable ${n}` })) },
+      "/item/1/": picture("No known restrictions on publication."),
+      "/item/2/": picture("Rights status not evaluated."),
+    }),
+  });
+  const found = await library.search("cable", "image");
+  assert.deepEqual(found.map((f) => [f.title, f.fileUrl, f.credit]), [["Cable 1", "https://tile.loc.gov/a.jpg", "Ann, Library of Congress"]]);
+  assert.deepEqual(await library.search("cable", "video"), []);
+});
+
+test("shows a repeated text card once, and crops only footage that is close to the frame's shape", () => {
+  const card = (key: string, line: string) => ({
+    key,
+    data: {
+      chapter: "One",
+      title: line,
+      transition: "fade" as const,
+      sentences: [key],
+      visual: textCard("One", line),
+      source: "animation" as const,
+      searched: true,
+      candidates: [],
+    },
+  });
+  const joined = joinRepeats([card("a", "Same"), card("b", "Same"), card("c", "Other")]);
+  assert.deepEqual(joined.map((s) => [s.key, s.data.sentences]), [["a", ["a", "b"]], ["c", ["c"]]]);
+
+  assert.match(framing({ width: 1280, height: 720 }, 1920, 1080, { x: 0.5, y: 0.5 }), /crop=/);
+  assert.doesNotMatch(framing({ width: 720, height: 960 }, 1920, 1080, { x: 0.5, y: 0.5 }), /crop=/);
 });

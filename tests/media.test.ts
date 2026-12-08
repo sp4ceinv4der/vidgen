@@ -78,11 +78,16 @@ describe("media in scenes", () => {
     assert.equal(await countFrames(video), timeline.totalFrames);
     const clip = toAbsolute(context.dataDir, clips.at(-1)!);
     assert.equal(await countFrames(clip), timeline.scenes.at(-1)!.frames);
-    // The footage fills the frame, and its own sound is dropped.
+    // Square footage is shown whole, mounted on paper, and its own sound is dropped.
     const raw = path.join(folder, "pixel.rgb");
-    await runTool("ffmpeg", ["-v", "error", "-i", clip, "-vf", "crop=4:4:4:90", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
-    const [r, g, b] = readFileSync(raw);
-    assert.ok(r! > 200 && g! < 60 && b! < 60, `expected red, got ${r},${g},${b}`);
+    const pixel = async (at: string) => {
+      await runTool("ffmpeg", ["-y", "-v", "error", "-i", clip, "-vf", `crop=4:4${at}`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
+      return [...readFileSync(raw).subarray(0, 3)] as [number, number, number];
+    };
+    const [r, g, b] = await pixel("");
+    assert.ok(r > 200 && g < 60 && b < 60, `expected red in the middle, got ${r},${g},${b}`);
+    const edge = await pixel(":4:90");
+    assert.ok(edge.every((channel) => channel > 190), `expected paper at the edge, got ${edge}`);
     const streams = await runTool("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", clip]);
     assert.equal(streams.trim(), "video");
   });

@@ -21,7 +21,8 @@ QC, human final approval. Every stage runs independently and resumes after inter
 - Creative and visual work (script, pictures, motion, sound, quality checks) follows
   `docs/DESIGN_SYSTEM.md`; gaps and priorities are in `docs/IMPROVEMENT_PLAN.md`.
 - Outside pictures and footage enter only through `src/media/` with a known licence; generated
-  ones need approval and are always labelled. See `docs/MEDIA.md`.
+  ones need approval. They carry no on-screen label (owner's choice); the video description
+  must disclose them. See `docs/MEDIA.md`.
 - Paid video providers are used only when named, never chosen automatically.
 - Changing `src/render/page.ts` or `renderer.ts` re-renders every cached animation.
 

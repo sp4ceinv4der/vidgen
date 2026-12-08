@@ -49,6 +49,7 @@ export async function narrate(
   signal?: AbortSignal,
   /** The same sentences with delivery tags, when there are any; timings keep the plain text. */
   spoken?: string[],
+  projectId?: string,
 ): Promise<SentenceTiming[]> {
   const parts: Float32Array[] = [];
   const timings: SentenceTiming[] = [];
@@ -57,7 +58,7 @@ export async function narrate(
 
   for (const [i, text] of sentences.entries()) {
     signal?.throwIfAborted();
-    const speech = await engine.synthesize(spoken?.[i] ?? text, voice);
+    const speech = await engine.synthesize(spoken?.[i] ?? text, voice, projectId);
     sampleRate = speech.sampleRate;
     if (parts.length > 0) {
       const gap = new Float32Array(Math.round(SENTENCE_GAP_SECONDS * sampleRate));

@@ -6,9 +6,58 @@ import { scriptSchema, type Script } from "../production/script.ts";
 import { STAND_IN_TAG } from "../production/quality.ts";
 import { chaptersOf, checkResults } from "../scriptwriting/factcheck.ts";
 import { versionsOf } from "../scriptwriting/editing.ts";
+import { listMedia } from "../media/library.ts";
 import type { Fact } from "../scriptwriting/model.ts";
 import { getProject } from "../services/projects.ts";
+import { addCutouts } from "./cutouts.ts";
+import { dress } from "./dress.ts";
 import { latestPlan, type PlanningDeps } from "./engine.ts";
+import type { SceneData } from "./model.ts";
+
+/**
+ * Neighbouring scenes showing the very same text card (a long footage scene split in two, with
+ * no footage found) become one, so the card does not appear twice.
+ */
+export function joinRepeats<T extends { data: SceneData }>(scenes: T[]): T[] {
+  const joined: T[] = [];
+  for (const scene of scenes) {
+    const data: SceneData =
+      scene.data.visual.template === "kinetic"
+        ? { ...scene.data, visual: { ...scene.data.visual, motif: "none" } }
+        : scene.data;
+    const last = joined.at(-1);
+    const same =
+      last &&
+      data.visual.template === "kinetic" &&
+      last.data.chapter === data.chapter &&
+      JSON.stringify(last.data.visual) === JSON.stringify(data.visual);
+    if (!same) {
+      joined.push({ ...scene, data });
+      continue;
+    }
+    const spoken = last.data.spoken || data.spoken;
+    joined[joined.length - 1] = {
+      ...last,
+      data: {
+        ...last.data,
+        sentences: [...last.data.sentences, ...data.sentences],
+        ...(spoken && { spoken: [...(last.data.spoken ?? last.data.sentences), ...(data.spoken ?? data.sentences)] }),
+      },
+    };
+  }
+  return joined;
+}
+
+/** The card the video ends on, held in silence (and over the music) for a few seconds. */
+const closing = (title: string, chapter: string) => ({
+  id: "closing",
+  title: "Closing card",
+  chapter,
+  narration: [],
+  leadSeconds: 5,
+  transition: "dip" as const,
+  visual: { template: "outro" as const, kicker: "The end", title, note: "Sources are listed in the description" },
+});
 
 /** Only the latest version, approved, with scenes planned from it, can be produced. */
 export function plannedScript(deps: PlanningDeps, projectId: string, music?: string): Script {
@@ -36,6 +85,7 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
       : issues.map((x) => `${chapters[i]!.title}: "${x.sentence}" (${x.verdict.replace("_", " ")}) ${x.explanation}`),
   );
 
+  const scenes = joinRepeats(plan.scenes);
   return scriptSchema.parse({
     slug: project.slug ?? `doc-${project.id}`,
     title: version.title,
@@ -45,7 +95,7 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
     voice: plan.voice,
     sources,
     unverified,
-    scenes: plan.scenes.map((scene, i) => ({
+    scenes: dress([...scenes.map((scene, i) => ({
       id: scene.key,
       title: scene.data.title,
       chapter: scene.data.chapter,
@@ -56,16 +106,19 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
       visual: scene.data.visual,
       transition: scene.data.transition,
       ...(i === 0 && { leadSeconds: 2 }),
-    })),
+    })), closing(version.title, scenes.at(-1)!.data.chapter)], version.title, listMedia(db)),
   });
 }
 
-export function produce(deps: PlanningDeps, projectId: string, output: OutputSettings, music?: string) {
+export async function produce(deps: PlanningDeps, projectId: string, output: OutputSettings, music?: string) {
   const { db } = deps.llm;
-  if (deps.production.queue.pending(PRODUCTION_TYPES, projectId) > 0) {
-    throw new Error("This documentary is already being produced");
-  }
-  const script = plannedScript(deps, projectId, music);
+  const busy = () => deps.production.queue.pending(PRODUCTION_TYPES, projectId) > 0;
+  if (busy()) throw new Error("This documentary is already being produced");
+  const script = await addCutouts(
+    { db, dataDir: deps.production.dataDir, cutter: deps.cutter, log: deps.production.log },
+    plannedScript(deps, projectId, music),
+  );
+  if (busy()) throw new Error("This documentary is already being produced");
   // Production finds its project by the script's name.
   db.update(projects).set({ slug: script.slug }).where(eq(projects.id, projectId)).run();
   return startProduction(deps.production, script, output);

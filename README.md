@@ -41,7 +41,7 @@ npm run ui                        # then open http://localhost:4310
    confirm their cost and approve each clip.
 4. Produce the video, and find it under Production and Files.
 
-Keys go in Settings: Claude, and optionally Pexels, Pixabay, xAI and Tavily.
+Keys go in Settings: Claude, and optionally Pixabay, xAI and Tavily. Pexels has paused new keys.
 See `docs/SCRIPTWRITING.md`, `docs/MEDIA.md` and `docs/UI.md`.
 
 ## Produce a video

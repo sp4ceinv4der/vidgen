@@ -26,7 +26,7 @@ export function Script({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
 
   if (!data) return <p className={error ? "banner" : "muted"}>{error ?? t("Loading the script…")}</p>;
-  const { project, run, version, versions, sources, usage, check } = data;
+  const { project, run, version, versions, sources, usage, check, retelling } = data;
   const latest = version?.version === versions[0]?.version;
 
   async function act(action: "generate" | "retry" | "cancel") {
@@ -119,7 +119,36 @@ export function Script({ id }: { id: string }) {
                 {t("Write a new version")}
               </button>
             )}
+            {latest && run?.status !== "writing" && (
+              <button
+                disabled={busy || check?.running || retelling?.running}
+                onClick={() => {
+                  const wishes = window.prompt(
+                    t("Tell the same facts again with another structure, as a new draft. Produce the current version first if you want its video: only the latest script can be produced. It takes a few minutes. Anything you want done differently? (optional)"),
+                    "",
+                  );
+                  if (wishes !== null) {
+                    setChosen(undefined);
+                    void request("POST", "retell", { wishes });
+                  }
+                }}
+              >
+                {t("Tell it a different way")}
+              </button>
+            )}
           </section>
+          {retelling?.running && (
+            <p className="pending">
+              {retelling.total
+                ? t("Telling it a different way: {done} of {total} chapters written.", { done: retelling.done, total: retelling.total })
+                : t("Telling it a different way: planning the new structure.")}
+            </p>
+          )}
+          {retelling?.error && (
+            <p className="banner" role="alert">
+              {retelling.error}
+            </p>
+          )}
           {check && <Review version={version} check={check} latest={latest} busy={busy} request={request} approve={approve} edit={() => setEditing(true)} id={id} />}
           <Chapters version={version} sources={sources} issues={check?.chapters ?? []} />
         </>

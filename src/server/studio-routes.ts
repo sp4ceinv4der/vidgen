@@ -8,11 +8,21 @@ import { z } from "zod";
 import { media, renders } from "../db/schema.ts";
 import { getAnimation, reviewAnimation } from "../library/animations.ts";
 import { libraryRelativePath, projectRelativePath, toAbsolute } from "../paths.ts";
-import { GENERATED_LABEL, listMedia, mediaReference } from "../media/library.ts";
+import { listMedia, mediaReference } from "../media/library.ts";
+import { rewriteCards } from "../planning/cards.ts";
 import { ideasSchema, publishingIdeas } from "../planning/ideas.ts";
+import {
+  kitDescription,
+  listThumbnails,
+  saveThumbnail,
+  suggestThumbnails,
+  thumbnailPictures,
+  thumbnailSchema,
+} from "../planning/publishing.ts";
 import type { Finding } from "../production/quality.ts";
+import { documentaryCost } from "../planning/cost.ts";
 import { DELIVERIES, voiceFor } from "../planning/delivery.ts";
-import { askAgain, clipState, estimateClips, reviewSceneClip, sendClips, setClipPrompt } from "../planning/clips.ts";
+import { askAgain, clipState, estimateClips, replaceWithClip, reviewSceneClip, sendClips, setClipPrompt } from "../planning/clips.ts";
 import {
   chooseCandidate,
   DEFAULT_VOICE,
@@ -30,8 +40,6 @@ import { produce } from "../planning/produce.ts";
 import { getVideoSettings, setVideoSettings } from "../pricing/budget.ts";
 import { PRODUCTION_JOB, productionStatus, startProduction, type OutputSettings } from "../production/pipeline.ts";
 import type { Script } from "../production/script.ts";
-import { makeThumbnail } from "../production/thumbnail.ts";
-import { imagePath } from "../render/page.ts";
 import { imagesIn } from "../render/templates.ts";
 import { latestRun } from "../scriptwriting/engine.ts";
 import { chaptersOf } from "../scriptwriting/factcheck.ts";
@@ -51,7 +59,7 @@ import {
 
 const KEYS = [
   { id: "xai", name: "xAI (Grok video and voices)", use: "Generated clips and Grok narration, paid", variable: "XAI_API_KEY" },
-  { id: "pexels", name: "Pexels", use: "Stock footage, free key from pexels.com/api", variable: "PEXELS_API_KEY" },
+  { id: "pexels", name: "Pexels", use: "Stock footage. Pexels has paused new keys, so only a key you already have will work", variable: "PEXELS_API_KEY" },
   { id: "pixabay", name: "Pixabay", use: "Stock footage, free key from pixabay.com/api/docs", variable: "PIXABAY_API_KEY" },
 ];
 
@@ -122,9 +130,13 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
       .sort((a, b) => b.createdAt - a.createdAt)[0];
   }
 
-  /** The clip each scene had in the latest video. */
-  function renderedScenes(projectId: string): Map<string, SceneInfo["rendered"]> {
-    const render = latestRender(projectId);
+  /**
+   * The clip each scene had in the latest video. Scenes are numbered afresh by every plan, so a
+   * video made before this plan shows other scenes under the same numbers.
+   */
+  function renderedScenes(projectId: string, plannedAt: number): Map<string, SceneInfo["rendered"]> {
+    const latest = latestRender(projectId);
+    const render = latest && latest.createdAt >= plannedAt ? latest : undefined;
     const config = render?.config as { timeline: { scenes: { id: string }[] }; animations: string[]; clips: string[] } | undefined;
     return new Map(
       config?.timeline.scenes.map((scene, i) => [
@@ -148,7 +160,8 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
   function clipOf(data: SceneData): SceneInfo["clip"] {
     if (!data.ai) return null;
     const state = data.ai.generationId ? clipState(planning, data.ai.generationId) : undefined;
-    const base = { prompt: data.ai.prompt, url: null, error: null, costMicros: null };
+    const replacement = Boolean(data.ai.replace);
+    const base = { prompt: data.ai.prompt, replacement, url: null, error: null, costMicros: null };
     if (!state) return { ...base, status: "suggested" };
     const { generation: g, file, status, error } = state;
     return {
@@ -164,7 +177,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     const { id, title, topic } = project(request.params);
     const version = versionsOf(db, id)[0];
     const plan = latestPlan(planning, id);
-    const rendered = renderedScenes(id);
+    const rendered = renderedScenes(id, plan?.createdAt ?? 0);
     const chapters = version ? chaptersOf(planning, version.id).length : 0;
     const music = listMedia(db)
       .filter((m) => m.kind === "audio")
@@ -173,11 +186,12 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     const planned = plan?.scenes.filter((s) => s.data.searched).length ?? 0;
     return {
       project: { id, title, topic },
+      cost: documentaryCost(planning, id),
       blocked: !version ? "Write a script first." : version.status !== "approved" ? "Approve the latest script version first." : null,
       planCostMicros: priceOrNull(() => planEstimate(llm, chapters, version?.wordCount ?? 0)),
       music,
       voice: plan?.voice ?? chosenVoice(id),
-      libraries: planning.stock.map((p) => ({ name: p.name, ready: p.ready() })),
+      libraries: planning.stock.filter((p) => p.ready() || !p.keysPaused).map((p) => ({ name: p.name, ready: p.ready() })),
       videoProviders: generation.registry.list().filter((p) => !p.simulated).map((p) => p.id),
       plan: plan
         ? {
@@ -212,6 +226,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
                 score: c.score,
                 credit: c.credit,
               })),
+              query: (data.footage?.queries[0] ?? data.title).slice(0, 100),
               clip: clipOf(data),
             })),
           }
@@ -238,6 +253,10 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     return { id };
   });
 
+  server.post(`${API}/projects/:id/scenes/cards`, async (request) => ({
+    rewritten: await rewriteCards(planning, project(request.params).id),
+  }));
+
   server.post(`${API}/projects/:id/scenes/:key/choose`, async (request) => {
     await chooseCandidate(...at(request.params), z.object({ index: z.number().int() }).parse(request.body).index);
     return {};
@@ -260,6 +279,11 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
   server.post(`${API}/projects/:id/scenes/:key/clip`, async (request) => {
     const { verdict } = z.object({ verdict: z.enum(["approved", "rejected"]) }).parse(request.body);
     await reviewSceneClip(...at(request.params), verdict);
+    return {};
+  });
+
+  server.post(`${API}/projects/:id/scenes/:key/replace`, async (request) => {
+    await replaceWithClip(...at(request.params));
     return {};
   });
 
@@ -303,30 +327,21 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     return ideas;
   });
 
-  const thumbnailPath = (projectId: string) => projectRelativePath(projectId, "renders", "thumbnail.jpg");
-
-  /** Pictures and footage the video shows, so their credits are already in its description,
-      and pictures the owner added. */
-  function thumbnailPictures(script: Script) {
-    const shown = new Set(
-      script.scenes.flatMap((s) => (s.visual.template === "clip" ? [s.visual.source] : imagesIn(s.visual))),
-    );
-    return listMedia(db)
-      .filter((m) => m.kind !== "audio" && (shown.has(mediaReference(m)) || m.origin === "own"))
-      .map((m) => ({ source: mediaReference(m), title: m.description, generated: m.origin === "generated" }));
+  /** The script of the latest production, which is what the finished video holds. */
+  function producedScript(projectId: string): Script {
+    const job = productionJobsOf().filter((j) => (j.payload as Payload).projectId === projectId).at(-1);
+    if (!job) throw new Error("Produce the video first");
+    return (job.payload as Payload).script;
   }
 
   server.post(`${API}/projects/:id/thumbnail`, async (request) => {
     const { id } = project(request.params);
-    const body = z.object({ source: z.string(), words: z.string().trim().min(1).max(40) }).parse(request.body);
-    const job = productionJobsOf().filter((j) => (j.payload as Payload).projectId === id).at(-1);
-    if (!job) throw new Error("Produce the video first");
-    const picture = thumbnailPictures((job.payload as Payload).script).find((p) => p.source === body.source);
-    if (!picture) throw new Error("Choose a picture from this video");
-    await makeThumbnail(
-      { picture: imagePath(picture.source, dataDir), words: body.words, ...(picture.generated && { label: GENERATED_LABEL }) },
-      toAbsolute(dataDir, thumbnailPath(id)),
-    );
+    await saveThumbnail({ db, dataDir }, id, producedScript(id), thumbnailSchema.parse(request.body));
+    return {};
+  });
+  server.post(`${API}/projects/:id/thumbnails`, async (request) => {
+    const { id } = project(request.params);
+    await suggestThumbnails({ db, dataDir }, id, producedScript(id), savedIdeas(id));
     return {};
   });
 
@@ -351,8 +366,10 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
         const video = status?.video;
         const render = video ? db.select().from(renders).where(eq(renders.relativePath, video)).get() : undefined;
         const description = video?.replace(/\.mp4$/, ".txt");
+        const ideas = savedIdeas(projectId);
         return {
           projectId,
+          cost: documentaryCost(planning, projectId),
           title: titles.get(projectId) ?? script.title,
           jobId: job.id,
           status: job.status,
@@ -364,11 +381,17 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
           videoUrl: video ? fileUrl(video) : null,
           descriptionUrl: description && existsSync(toAbsolute(dataDir, description)) ? fileUrl(description) : null,
           quality: (render?.config as { quality?: Finding[] } | undefined)?.quality ?? [],
-          ideas: savedIdeas(projectId),
-          thumbnailUrl: existsSync(toAbsolute(dataDir, thumbnailPath(projectId)))
-            ? `${fileUrl(thumbnailPath(projectId))}?v=${Math.round(statSync(toAbsolute(dataDir, thumbnailPath(projectId))).mtimeMs)}`
-            : null,
-          pictures: thumbnailPictures(script).map(({ source, title }) => ({ source, title })),
+          ideas,
+          kitDescription:
+            ideas && description && existsSync(toAbsolute(dataDir, description))
+              ? kitDescription(ideas, readFileSync(toAbsolute(dataDir, description), "utf8"))
+              : null,
+          thumbnails: listThumbnails({ db, dataDir }, projectId).map((x) => ({
+            slot: x.slot,
+            url: `${fileUrl(x.relativePath)}?v=${x.modifiedAt}`,
+            settings: x.settings,
+          })),
+          pictures: thumbnailPictures(db, script).map(({ source, title }) => ({ source, title })),
           failures: [...new Set(failures)],
           log: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").slice(-40) : [],
           updatedAt: job.updatedAt,
@@ -378,7 +401,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
 
   server.post(`${API}/projects/:id/produce`, async (request) => {
     const { music, ...output } = outputBody.parse(request.body ?? {});
-    const job = produce(planning, project(request.params).id, output, music);
+    const job = await produce(planning, project(request.params).id, output, music);
     return { jobId: job.id };
   });
   server.post(`${API}/production/:id/cancel`, async (request) => {

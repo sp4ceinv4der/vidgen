@@ -6,5 +6,6 @@ export interface Speech {
 export interface TtsEngine {
   /** Identifies the engine and model; part of the narration cache key. */
   readonly id: string;
-  synthesize(text: string, voice: { id: string; speed: number }): Promise<Speech>;
+  /** `projectId` says which documentary a paid line belongs to. */
+  synthesize(text: string, voice: { id: string; speed: number }, projectId?: string): Promise<Speech>;
 }

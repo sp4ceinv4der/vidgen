@@ -76,7 +76,7 @@ async function singlePass(script: Script, { timeline, clips }: Config, destinati
     );
     video = `x${i}`;
   }
-  filters.push(`[${video}]fade=t=in:st=0:d=0.5,fade=t=out:st=${totalFrames / fps - 1}:d=1,format=yuv420p[v]`);
+  filters.push(`[${video}]fade=t=in:st=0:d=0.5,fade=t=out:st=${totalFrames / fps - 1.5}:d=1.5,format=yuv420p[v]`);
   await runTool("ffmpeg", [
     "-y", "-v", "error", ...clips.flatMap((file) => ["-i", absolute(file)]),
     "-filter_complex", filters.join(";"), "-map", "[v]",

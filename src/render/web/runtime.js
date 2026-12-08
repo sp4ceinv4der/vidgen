@@ -72,10 +72,10 @@ window.TEMPLATES = {};
   }
 
   /**
-   * Headline text: words rise from a mask one after another, and words inside `highlight`
-   * then get a marker stroke.
+   * Headline text: fades in whole and stays still; words inside `highlight` then get a marker
+   * stroke.
    */
-  function words(parent, className, text, { start = 0.25, stagger = time.stagger, highlight, highlightAt } = {}) {
+  function words(parent, className, text, { start = 0.25, highlight, highlightAt } = {}) {
     const block = el(parent, className);
     block.dataset.text = text;
     const from = highlight ? text.toLowerCase().indexOf(highlight.toLowerCase()) : -1;
@@ -89,14 +89,10 @@ window.TEMPLATES = {};
       const mark = marked ? el(unit, "mark") : undefined;
       if (mark && i + 1 < list.length && offset < from + highlight.length) mark.classList.add("joined");
       const inner = el(el(unit, "clip"), "inner", word);
-      const p = tween(start + i * stagger);
-      on((t) => {
-        const v = p(t);
-        inner.style.transform = `translateY(${(1 - v) * 105}%)`;
-        inner.style.opacity = clamp(v * 2);
-      });
+      const p = tween(start);
+      on((t) => (inner.style.opacity = p(t)));
       if (mark) {
-        const swipe = tween(highlightAt ?? start + list.length * stagger + 0.35, time.swipe, ease.inOut);
+        const swipe = tween(highlightAt ?? start + time.enter, time.swipe, ease.inOut);
         on((t) => {
           mark.style.transform = `scaleX(${swipe(t)})`;
           inner.style.color = swipe(t) > 0.5 ? colour.ink : "";
@@ -130,6 +126,9 @@ window.TEMPLATES = {};
     return element;
   };
 
+  /** Runs once after the text before it has been fitted, to place what depends on its size. */
+  const settle = (run) => fits.push(run);
+
   /** Kicker and headline in their fixed position at the top left. */
   function header({ kicker, heading, highlight }, { width = 1300, start = 0.2 } = {}) {
     const block = el(stage, "header");
@@ -144,6 +143,24 @@ window.TEMPLATES = {};
     const note = el(stage, "footnote", text);
     note.dataset.text = text;
     enter(note, start, { y: 0 });
+  }
+
+  /** Whether a picture can fill the 16:9 frame without losing much of what it shows. */
+  const fitsFrame = (file) => {
+    const [w, h] = scene.sizes[file];
+    return w / h >= 1.6 && w / h <= 2 && w >= 1280;
+  };
+
+  /** The whole picture mounted like a print, against the right margin, for one that does not fit. */
+  function framed(parent, image, { maxWidth, maxHeight }) {
+    const [w, h] = scene.sizes[image.file];
+    const scale = Math.min(maxWidth / w, maxHeight / h);
+    const size = { width: Math.round(w * scale), height: Math.round(h * scale) };
+    const mount = place(el(parent, "print"), {
+      left: 1800 - size.width - 36, top: (1080 - size.height - 36) / 2, width: size.width + 36, height: size.height + 36,
+    });
+    picture(mount, image, { left: 18, top: 18, ...size });
+    return mount;
   }
 
   /** A photograph covering `box`, framed by moving the focus point and zoom over time. */
@@ -219,14 +236,18 @@ window.TEMPLATES = {};
   const toolkit = {
     visual, cues, duration, scene, stage, colour, ease, time, clamp,
     el, svg, drawing, canvas, place, on, tween, at, enter, grow, words, count, fit, header, footnote,
-    picture, cameraTrack,
+    picture, cameraTrack, fits: fitsFrame, framed, settle,
   };
+  window.TOOLKIT = toolkit;
 
   window.seek = (t) => {
     for (const update of updates) update(t);
   };
 
   window.ready = async () => {
+    // Text is measured to fit it, so every font must be there before anything is laid out: left to
+    // itself a font loads only once text uses it, after the measuring.
+    await Promise.all([...document.fonts].map((face) => face.load()));
     // Templates may size layouts from the pictures, so load those first.
     scene.sizes = {};
     for (const [file, url] of Object.entries(scene.images)) {

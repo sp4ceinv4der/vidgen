@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Bump when the design system changes how existing parameters look. */
-export const DESIGN_VERSION = 2;
+export const DESIGN_VERSION = 3;
 
 const text = z.string().trim().min(1);
 /** Index of the narration sentence at whose start something happens. */
@@ -19,6 +19,19 @@ const image = z.object({
     .regex(/^(?:content\/images\/(?:[a-z0-9][a-z0-9-]*\/)*[a-z0-9][a-z0-9-]*|media\/[a-f0-9]{64})\.(?:jpg|png)$/),
   credit: text,
 });
+
+/** A picture cut into a card: a library picture, or one frame of library footage. */
+const still = z
+  .object({
+    file: z.string().regex(/^(?:content\/images\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:jpg|png)|media\/[a-f0-9]{64}\.(?:jpg|png|mp4|mov|webm))$/),
+    credit: text,
+    /** A subject lifted from its background: drawn as a figure with a yellow edge. */
+    cutout: z.boolean().optional(),
+  })
+  .optional();
+
+/** The newspaper page behind a card: the documentary's own title, chapter and narration. */
+const press = z.object({ masthead: text, section: text.optional(), copy: text.max(4000).optional() }).optional();
 
 /** Where to look in an image (0 to 1) and how close. */
 const framing = z.object({ x: unit, y: unit, zoom: z.number().min(1).max(5), cue: cue.optional(), seconds: z.number().positive().optional() });
@@ -44,6 +57,7 @@ export const TEMPLATES = {
       image: image.optional(),
       footnotes: z.array(text).optional(),
       cue: cue.optional(),
+      press,
     }),
   },
   photo: {
@@ -120,6 +134,7 @@ export const TEMPLATES = {
       to: z.number().int(),
       events: z.array(z.object({ year: z.number().int(), title: text, label: text, cue })).min(1).max(6),
       period: z.object({ from: z.number().int(), to: z.number().int(), label: text, cue }).optional(),
+      press,
     }),
   },
   bars: {
@@ -131,6 +146,7 @@ export const TEMPLATES = {
       heading: text,
       unit: text,
       source: text.optional(),
+      press,
       bars: z
         .array(z.object({ label: text, value: z.number().positive(), cue, highlight: z.boolean().default(false) }))
         .min(2)
@@ -190,6 +206,8 @@ export const TEMPLATES = {
       lines: z.array(z.object({ text, cue: cue.optional(), highlight: text.optional() })).min(1).max(3),
       /** narrows: two banks closing on a gap, for bottlenecks and limits. */
       motif: z.enum(["none", "narrows"]).default("none"),
+      picture: still,
+      press,
     }),
   },
   statement: {
@@ -201,7 +219,14 @@ export const TEMPLATES = {
       headline: text,
       figure: z.object({ value: text, label: text, cue }),
       details: z.array(z.object({ text, cue })).max(3),
+      press,
     }),
+  },
+  outro: {
+    version: 1,
+    description: "The closing card: the documentary's title, held while the video ends",
+    tags: ["text", "ending"],
+    params: z.object({ kicker: text.optional(), title: text, note: text.optional(), picture: still, press }),
   },
   /** Not drawn by a web template: footage is conformed with FFmpeg (see render/clip.ts). */
   clip: {

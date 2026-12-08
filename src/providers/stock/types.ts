@@ -16,7 +16,7 @@ export interface StockItem {
   height: number;
   durationSeconds?: number;
   origin: "stock" | "archival";
-  licence: "public-domain" | "cc0" | "cc-by" | "pexels" | "pixabay";
+  licence: "public-domain" | "cc0" | "cc-by" | "pexels" | "pixabay" | "nasa" | "no-known-restrictions";
   credit: string;
 }
 
@@ -25,6 +25,8 @@ export interface StockProvider {
   readonly name: string;
   /** Environment variable for the API key, if the service needs one. */
   readonly keyVariable?: string;
+  /** The service issues no new keys, so a missing one is not something to ask for. */
+  readonly keysPaused?: boolean;
   ready(): boolean;
   search(query: string, kind: StockKind, signal?: AbortSignal): Promise<StockItem[]>;
 }

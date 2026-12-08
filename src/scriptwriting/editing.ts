@@ -53,26 +53,45 @@ export function saveEdit(llm: LlmDeps, projectId: string, input: unknown): numbe
         const wordCount = paragraphs.reduce((sum, p) => sum + countWords(p.text), 0);
         return { title: chapter.title, paragraphs, facts: source.facts, notes: source.notes, wordCount };
       });
-      const id = randomUUID();
-      const version = latest.version + 1;
-      db.insert(scriptVersions)
-        .values({
-          ...latest,
-          id,
-          version,
-          title: edit.title,
-          status: "draft",
-          wordCount: chapters.reduce((sum, c) => sum + c.wordCount, 0),
-          createdAt: Date.now(),
-        })
-        .run();
-      chapters.forEach((chapter, position) => {
-        db.insert(scriptChapters).values({ id: randomUUID(), versionId: id, position, ...chapter }).run();
-      });
-      return version;
+      return addVersion(llm, projectId, latest.version, edit.title, chapters);
     },
     { behavior: "immediate" },
   );
+}
+
+type NewChapter = Pick<typeof scriptChapters.$inferInsert, "title" | "paragraphs" | "facts" | "notes" | "wordCount">;
+
+/** A new draft after the version it was made from, which must still be the latest. */
+export function addVersion(
+  llm: LlmDeps,
+  projectId: string,
+  from: number,
+  title: string,
+  chapters: NewChapter[],
+  summary?: string,
+): number {
+  const { db } = llm;
+  return db.transaction(() => {
+    const latest = versionsOf(db, projectId)[0];
+    if (latest?.version !== from) throw new Error("A newer version exists. Reload the page and edit that one.");
+    const id = randomUUID();
+    db.insert(scriptVersions)
+      .values({
+        ...latest,
+        id,
+        version: from + 1,
+        title,
+        ...(summary && { summary }),
+        status: "draft",
+        wordCount: chapters.reduce((sum, c) => sum + c.wordCount, 0),
+        createdAt: Date.now(),
+      })
+      .run();
+    chapters.forEach((chapter, position) => {
+      db.insert(scriptChapters).values({ ...chapter, id: randomUUID(), versionId: id, position }).run();
+    });
+    return from + 1;
+  });
 }
 
 /**

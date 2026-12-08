@@ -140,6 +140,8 @@ export interface FactCheckInfo {
 export interface ScriptPage {
   project: { id: string; title: string; topic: string };
   check: FactCheckInfo | null;
+  /** The latest "tell it a different way", if one was asked for. */
+  retelling: { running: boolean; done: number; total: number | null; error: string | null } | null;
   run: ScriptRunInfo | null;
   version: ScriptVersionInfo | null;
   versions: { version: number; wordCount: number; createdAt: number }[];
@@ -188,8 +190,12 @@ export interface SceneInfo {
   /** This scene in the latest video. */
   rendered: { url: string; animationId: string; review: "needs_review" | "approved" | "rejected" } | null;
   candidates: CandidateInfo[];
+  /** What to search the libraries for, unless the owner types something else. */
+  query: string;
   clip: {
     prompt: string;
+    /** Asked for in place of the picture the scene has now. */
+    replacement: boolean;
     status: "suggested" | "sending" | "stalled" | "ready" | "approved" | "failed" | "needs_review";
     url: string | null;
     error: string | null;
@@ -197,7 +203,17 @@ export interface SceneInfo {
   } | null;
 }
 
+export interface DocumentaryCost {
+  clipsMicros: number;
+  narrationMicros: number;
+  writingMicros: number;
+  spentMicros: number;
+  /** Narration still to be paid for when the video is produced. */
+  toComeMicros: number;
+}
+
 export interface ScenesPage {
+  cost: DocumentaryCost;
   project: { id: string; title: string; topic: string };
   /** Why scenes cannot be planned now; null when they can. */
   blocked: string | null;
@@ -224,6 +240,7 @@ export interface ClipEstimate {
 }
 
 export interface ProductionInfo {
+  cost: DocumentaryCost;
   projectId: string;
   title: string;
   jobId: string;
@@ -240,7 +257,9 @@ export interface ProductionInfo {
   /** The quality report of the video. */
   quality: { level: "error" | "warning" | "note"; area: "technical" | "visual" | "editorial"; message: string }[];
   ideas: PublishingIdeas | null;
-  thumbnailUrl: string | null;
+  /** The description with the written opening and hashtags; null until the kit is written. */
+  kitDescription: string | null;
+  thumbnails: ThumbnailInfo[];
   /** What a thumbnail can be made from. */
   pictures: { source: string; title: string }[];
   failures: string[];
@@ -274,8 +293,24 @@ export interface VideoLimitsInfo {
   maxApprovedClipsPerProject: number;
 }
 
+export interface ThumbnailInfo {
+  slot: number;
+  url: string;
+  /** How it was drawn; null for one made before this was recorded. */
+  settings: {
+    source: string;
+    words: string;
+    layout: "words" | "number" | "pointer";
+    number: string;
+    focus: { x: number; y: number };
+  } | null;
+}
+
 export interface PublishingIdeas {
   titles: string[];
-  thumbnails: { words: string; picture: string }[];
+  hook: string;
+  hashtags: string[];
+  tags: string[];
+  thumbnails: { words: string; picture: string; number: string }[];
   pinnedComment: string;
 }

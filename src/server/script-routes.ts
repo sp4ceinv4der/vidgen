@@ -16,6 +16,7 @@ import { paramsSchema, WORDS_PER_MINUTE, type Fact, type ScriptParams } from "..
 import { createProject, getProject } from "../services/projects.ts";
 import { getContact, researchSettingsSchema, setContact } from "../services/research-settings.ts";
 import { approveVersion, saveEdit } from "../scriptwriting/editing.ts";
+import { retelling, startRetell } from "../scriptwriting/retell.ts";
 import { checkResults, factCheckEstimate, FACTCHECK_JOB, startFactCheck } from "../scriptwriting/factcheck.ts";
 import { priceOrNull, selectModel } from "../services/llm.ts";
 import {
@@ -72,6 +73,12 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
     return { version: saveEdit(llm, id, request.body) };
   });
   const versionBody = z.object({ version: z.number().int(), acknowledged: z.boolean().default(false) });
+  server.post(`${API}/projects/:id/script/retell`, async (request) => {
+    const id = projectId(request.params);
+    const { wishes } = z.object({ wishes: z.string().trim().max(2000).default("") }).parse(request.body ?? {});
+    startRetell(scripts, id, wishes);
+    return {};
+  });
   server.post(`${API}/projects/:id/script/factcheck`, async (request) => {
     const id = projectId(request.params);
     const { version } = versionBody.parse(request.body);
@@ -141,6 +148,7 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
       project: { id: project.id, title: project.title, topic: project.topic },
       run: run ? describeRun(run, db) : null,
       check: version ? checking(project.id, version.id) : null,
+      retelling: retelling(scripts, project.id),
       version: version
         ? {
             version: version.version,

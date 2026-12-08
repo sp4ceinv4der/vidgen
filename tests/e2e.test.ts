@@ -13,12 +13,13 @@ import { loadScript } from "../src/production/script.ts";
 import { buildPage, STAGE } from "../src/render/page.ts";
 import { launchBrowser, PlaywrightSceneRenderer } from "../src/render/renderer.ts";
 import { cuesIn, TEMPLATES, type Visual } from "../src/render/templates.ts";
-import { fixture, fixtures } from "./fixtures.ts";
+import { fixture, fixtures, stress } from "./fixtures.ts";
 
 process.env.DOCUMENTARY_MODEL_DIR ||= path.join(ROOT_DIR, "documentary-data", "cache", "models");
 const shipped = loadScript(path.join(ROOT_DIR, "content", "suez-canal.json"));
 const everyVisual: [string, Visual][] = [
   ...fixtures.map((v): [string, Visual] => [`fixture ${v.template}`, v]),
+  ...stress.map((v, i): [string, Visual] => [`stress ${i} ${v.template}`, v]),
   ...shipped.scenes.map((s): [string, Visual] => [`scene ${s.id}`, s.visual]),
 ];
 
@@ -35,6 +36,7 @@ const LAYOUT_PROBLEMS = `(() => {
     .map((e) => ({ e, r: e.getBoundingClientRect(), t: e.dataset.text.slice(0, 40) })).filter((b) => b.r.width > 1);
   const problems = boxes.filter(({ r }) => r.left < -1 || r.top < -1 || r.right > 1921 || r.bottom > 1081)
     .map((b) => "off the frame: " + b.t);
+  for (const b of boxes) if (b.e.scrollWidth > b.e.clientWidth + 2 && b.e.clientWidth > 0) problems.push("spills its box: " + b.t);
   boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
     if (a.e.contains(b.e) || b.e.contains(a.e)) return;
     const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);

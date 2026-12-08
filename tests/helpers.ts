@@ -85,7 +85,7 @@ export function testApp(
   renderer: ColourRenderer = new ColourRenderer(),
 ) {
   const tts = new ToneTts();
-  const app = createApp({ dataDir, pollMs: 0, tts, renderer });
+  const app = createApp({ dataDir, pollMs: 0, tts, renderer, cutter: async () => undefined });
   return { app, tts, renderer, dataDir };
 }
 

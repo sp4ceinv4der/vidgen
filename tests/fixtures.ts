@@ -33,6 +33,7 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
     cue: 1,
     note: "Schematic",
   },
+  outro: { kicker: "The end", title: "A test documentary about a long subject", note: "Sources are listed in the description" },
   kinetic: { lines: [{ text: "Words arrive one by one.", cue: 0, highlight: "one by one." }], motif: "narrows" },
   statement: {
     kicker: "Kicker",
@@ -41,6 +42,29 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
     details: [{ text: "A supporting point", cue: 0 }],
   },
 };
+
+/** Cases that once ran out of the frame or collided, drawn with everything a produced card gets. */
+const press = { masthead: "A test documentary", section: "A chapter", copy: "Words of the narration. ".repeat(20) };
+export const stress = (
+  [
+    { template: "statement", kicker: "2011", headline: "A long earthquake name", figure: { value: "9.0–9.1", label: "Magnitude", cue: 0 }, details: [], press },
+    { template: "statement", kicker: "Case", headline: "Courts disagreed on jurisdiction", figure: { value: "Not final", label: "Appeal ruling", cue: 0 }, details: [] },
+    {
+      template: "kinetic",
+      kicker: "A kicker",
+      lines: [{ text: "A first line that is long enough to wrap beside a picture." }, { text: "Then the surprise arrives." }],
+      picture,
+      press,
+    },
+    {
+      template: "map",
+      heading: "Two places close together",
+      camera: [{ center: [90, 20], zoom: 1.2 }],
+      countries: [{ name: "China", cue: 0, label: "Digital Silk Road" }],
+      places: [{ label: "The first of two places", at: [121, 24], cue: 0 }, { label: "The second one", at: [122, 25], cue: 0 }],
+    },
+  ] as const
+).map((v) => visualSchema.parse(v));
 
 export const fixtures = Object.entries(examples).map(([template, params]) => visualSchema.parse({ template, ...params }));
 

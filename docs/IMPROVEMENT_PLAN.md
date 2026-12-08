@@ -9,7 +9,7 @@ has been judged on a finished video from the new pipeline: none has been produce
 - Timing from measured narration; 0.6 s transitions; narration-driven cues.
 - Editorial look with paper grain, one accent, readable type; deterministic code-drawn graphics.
 - Research with saved sources and checked quotes, claim fact-check, human approval.
-- Stock first, then a generated clip with approval and an on-screen label.
+- Stock first, then a generated clip with approval, disclosed in the description.
 - Footage licences and credits recorded. Figures on planned graphics must appear in the script.
 - Render checks: frame count, duration, audio present; failures are reported.
 

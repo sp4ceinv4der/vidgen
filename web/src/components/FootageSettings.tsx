@@ -21,7 +21,7 @@ export function FootageSettings() {
   return (
     <section className="panel form">
       <h2>{t("Footage and generated clips")}</h2>
-      <small>{t("Wikimedia Commons is always searched and needs no key.")}</small>
+      <small>{t("Wikimedia Commons, NASA and the Library of Congress are always searched and need no key.")}</small>
       {keys.data.map((key) => (
         <form
           key={key.id}

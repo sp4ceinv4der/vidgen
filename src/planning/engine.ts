@@ -3,11 +3,12 @@
 // lasts), searched for in the libraries, and judged. Where nothing is good enough, a generated
 // clip is only suggested; sending it is the owner's decision (see clips.ts).
 import { randomUUID } from "node:crypto";
-import { asc, desc, eq } from "drizzle-orm";
-import { plannedScenes, projects, scenePlans } from "../db/schema.ts";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { aiCalls, generations, plannedScenes, projects, scenePlans } from "../db/schema.ts";
 import { NonRetryableError, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { fetchPreview, importStock } from "../media/stock.ts";
-import { mediaReference, type Media } from "../media/library.ts";
+import { listMedia, mediaReference, type Media } from "../media/library.ts";
+import type { Cutter } from "../media/cutout.ts";
 import { createProjectFolders } from "../paths.ts";
 import { production } from "../production/config.ts";
 import { getVideoSettings } from "../pricing/budget.ts";
@@ -26,6 +27,8 @@ import {
   GOOD_SCORE,
   judgePrompt,
   judgeSchema,
+  placementPrompt,
+  placementSchema,
   planPrompt,
   planSchema,
   type Candidate,
@@ -43,7 +46,7 @@ const LIMITS = { plan: 24_000, judge: 8_000 };
 const PREVIEWS = 6;
 const WORDS_PER_SECOND = 2.5;
 /** The longest scene a generated clip of at most 15 s can fill (it may be held for 2 s). */
-const LONGEST_GENERATED_SECONDS = 17;
+export const LONGEST_GENERATED_SECONDS = 17;
 
 export interface PlanningDeps {
   llm: LlmDeps;
@@ -53,6 +56,8 @@ export interface PlanningDeps {
   generation: GenerationDeps;
   /** Used to download previews and chosen files. */
   fetcher?: typeof fetch;
+  /** Lifts subjects out of photographs for the cards; without it they are shown whole. */
+  cutter?: Cutter;
 }
 
 export function latestPlan(deps: PlanningDeps, projectId: string) {
@@ -124,7 +129,12 @@ function runs(sentences: string[]): string[][] {
 }
 
 /** Makes the planner's answer cover every sentence exactly once, with visuals that render. */
-export function toScenes(answer: Plan, sentences: string[], chapter: string, material: string): SceneData[] {
+export function toScenes(
+  answer: Plan,
+  sentences: string[],
+  chapter: string,
+  material: string,
+): SceneData[] {
   const ordered = [...answer.scenes].sort((a, b) => a.from - b.from);
   const scenes: SceneData[] = [];
   let next = 0;
@@ -176,6 +186,119 @@ export function toScenes(answer: Plan, sentences: string[], chapter: string, mat
     });
   }
   return scenes;
+}
+
+const shownBy = (visual: Visual) =>
+  visual.template === "clip" ? visual.source : visual.template === "photo" ? visual.slides[0]!.image.file : visual.template === "title" ? visual.image?.file : undefined;
+
+/** Footage may be slowed to 0.8x and its last frame held for 2 s (see render/clip.ts). */
+const covers = (seconds: number) => seconds * 1.25 + 2;
+const longEnough = (available: number | undefined, needed: number) => available === undefined || covers(available) >= needed;
+
+/**
+ * What there is to use again: the footage earlier plans of this documentary put on screen, with
+ * what was said over it, and every generated clip the owner ever approved, for any documentary.
+ */
+function earlierFootage(deps: PlanningDeps, projectId: string, planId: string) {
+  const { db } = deps.llm;
+  const library = new Map(
+    listMedia(db)
+      .filter((m) => m.kind !== "audio")
+      .map((m) => [mediaReference(m), m]),
+  );
+  // A generated clip that was later turned down is not offered again.
+  const made = db.select().from(generations).all();
+  const refused = new Set(made.filter((g) => g.reviewStatus !== "approved").map((g) => g.id));
+  const approved = new Set(made.filter((g) => g.reviewStatus === "approved").map((g) => g.id));
+  const rows = db
+    .select({ data: plannedScenes.data })
+    .from(plannedScenes)
+    .innerJoin(scenePlans, eq(plannedScenes.planId, scenePlans.id))
+    .where(and(eq(scenePlans.projectId, projectId), ne(scenePlans.id, planId)))
+    .all();
+  const found = new Map<string, { media: Media; over: string }>();
+  for (const row of rows) {
+    const data = row.data as SceneData;
+    const reference = shownBy(data.visual);
+    const media = reference ? library.get(reference) : undefined;
+    if (!media || (media.generationId && refused.has(media.generationId))) continue;
+    found.set(reference!, { media, over: clip(data.sentences.join(" "), 140) });
+  }
+  for (const [reference, media] of library) {
+    if (media.generationId && approved.has(media.generationId) && !found.has(reference)) found.set(reference, { media, over: "" });
+  }
+  // A fixed order, so an id means the same file for every chapter.
+  return [...found].sort(([a], [b]) => a.localeCompare(b)).map(([reference, item], i) => ({ id: `R${i + 1}`, reference, ...item }));
+}
+
+/** The scene showing footage the documentary already had. */
+function withKept(scene: SceneData, kept: Media): SceneData {
+  // A still gets no year or caption: those wished for this scene may not be true of it.
+  const visual =
+    kept.kind === "video"
+      ? clipVisual(kept)
+      : visualSchema.parse({ template: "title", title: scene.title, image: { file: mediaReference(kept), credit: kept.credit } });
+  return {
+    ...scene,
+    visual,
+    source: kept.generationId ? "ai" : "stock",
+    ai: kept.generationId ? { prompt: kept.description, generationId: kept.generationId } : undefined,
+    searched: true,
+    note: undefined,
+  };
+}
+
+const placementPurpose = (planId: string) => `place:${planId}`;
+
+/**
+ * Once every chapter is planned, and before anything new is searched for, one strict comparison of
+ * all the scenes with all there is to use again. Only a real fit is placed.
+ */
+async function placeLibrary(deps: PlanningDeps, plan: NonNullable<ReturnType<typeof latestPlan>>, signal: AbortSignal): Promise<boolean> {
+  const done = deps.llm.db
+    .select()
+    .from(aiCalls)
+    .where(and(eq(aiCalls.purpose, placementPurpose(plan.id)), eq(aiCalls.status, "succeeded")))
+    .get();
+  if (done) return false;
+  const library = earlierFootage(deps, plan.projectId, plan.id);
+  // Scenes waiting for footage, and plain text cards. Maps, charts and titles stay.
+  const open = plan.scenes.filter(({ data }) => (data.footage ? !data.searched : data.visual.template === "kinetic"));
+  if (!library.length || !open.length) return false;
+  const answer = await callStep(deps.llm, {
+    purpose: placementPurpose(plan.id),
+    projectId: plan.projectId,
+    system: SYSTEM,
+    prompt: placementPrompt(
+      open.map((s) => ({ key: s.key, seconds: words(s.data.sentences) / WORDS_PER_SECOND, narration: s.data.sentences.join(" ") })),
+      library.map((m) => ({
+        id: m.id,
+        shows: clip(m.media.description, 160),
+        over: m.over,
+        seconds: m.media.kind === "video" && m.media.durationSeconds ? covers(m.media.durationSeconds) : undefined,
+      })),
+    ),
+    schema: placementSchema,
+    maxOutputTokens: LIMITS.plan,
+    signal,
+    approvedAt: plan.retryApprovedAt ?? undefined,
+  });
+  const taken = new Set<string>();
+  for (const placement of answer.placements) {
+    const item = library.find((m) => m.id === placement.picture);
+    const row = open.find((s) => s.key === placement.scene);
+    if (!item || !row || taken.has(item.id) || taken.has(row.key)) continue;
+    taken.add(item.id).add(row.key);
+    if (row.data.footage) {
+      // Measured, and checked for length, when the scene is filled.
+      saveScene(deps, row.id, { ...row.data, footage: { ...row.data.footage, reuse: item.reference } });
+      continue;
+    }
+    const seconds = await measure(deps, plan.projectId, row.key, row.data.sentences, plan.voice as Voice, signal, row.data.spoken);
+    if (item.media.kind === "video" && !longEnough(item.media.durationSeconds ?? undefined, seconds)) continue;
+    saveScene(deps, row.id, withKept({ ...row.data, seconds }, item.media));
+  }
+  return true;
 }
 
 async function planChapter(
@@ -245,15 +368,11 @@ function saveScene(deps: PlanningDeps, id: string, data: SceneData): void {
   deps.llm.db.update(plannedScenes).set({ data }).where(eq(plannedScenes.id, id)).run();
 }
 
-async function measure(deps: PlanningDeps, projectId: string, key: string, sentences: string[], voice: Voice, signal?: AbortSignal, spoken?: string[]) {
+export async function measure(deps: PlanningDeps, projectId: string, key: string, sentences: string[], voice: Voice, signal?: AbortSignal, spoken?: string[]) {
   createProjectFolders(deps.production.dataDir, projectId);
   const audio = await ensureNarration(deps.production, projectId, key, voice, sentences, signal, spoken);
   return buildTimeline([{ id: key, ...audio }], 30).scenes[0]!.frames / 30;
 }
-
-/** Footage may be slowed to 0.8x and its last frame held for 2 s (see render/clip.ts). */
-const longEnough = (available: number | undefined, needed: number) =>
-  available === undefined || available * 1.25 + 2 >= needed;
 
 async function search(deps: PlanningDeps, queries: string[], kind: StockKind, signal?: AbortSignal) {
   const found: StockItem[] = [];
@@ -371,13 +490,24 @@ async function fillScene(
   const footage = scene.footage!;
   const seconds = await measure(deps, plan.projectId, row.key, scene.sentences, plan.voice as Voice, signal, scene.spoken);
   let data: SceneData = { ...scene, seconds, searched: true };
+  const earlier = earlierFootage(deps, plan.projectId, plan.id);
+  const notes: string[] = [];
+
+  const kept = earlier.find((item) => item.reference === footage.reuse)?.media;
+  if (kept) {
+    if (kept.kind === "image" || longEnough(kept.durationSeconds ?? undefined, seconds)) {
+      saveScene(deps, row.id, withKept(data, kept));
+      return;
+    }
+    notes.push("The earlier footage for this is too short for the scene.");
+  }
 
   // What other scenes already show is not offered again.
-  const used = new Set(
-    plan.scenes.flatMap((s) => (s.data.source === "stock" ? [s.data.candidates[0]?.pageUrl] : [])),
-  );
+  const used = new Set([
+    ...plan.scenes.flatMap((s) => (s.data.source === "stock" ? [s.data.candidates[0]?.pageUrl] : [])),
+    ...earlier.map((item) => item.media.sourceUrl),
+  ]);
   const fresh = (items: StockItem[]) => items.filter((item) => !used.has(item.pageUrl));
-  const notes: string[] = [];
 
   for (const kind of footage.year ? (["video", "image"] as const) : (["video"] as const)) {
     const { found, errors } = await search(deps, footage.queries, kind, signal);
@@ -429,6 +559,7 @@ export function planningHandlers(deps: PlanningDeps): Record<string, JobHandler>
         await planChapter(deps, plan, signal);
         return again;
       }
+      if (await placeLibrary(deps, plan, signal)) return again;
       const next = plan.scenes.find((s) => !s.data.searched);
       if (!next) return { status: "done" };
       await fillScene(deps, plan, next, signal);
@@ -451,13 +582,20 @@ export function findScene(deps: PlanningDeps, projectId: string, key: string) {
 
 export const changeScene = saveScene;
 
+/** Choosing another picture withdraws a replacement that was asked for but never sent. */
+const unsent = (ai: SceneData["ai"]) => (ai?.replace && !ai.generationId ? undefined : ai);
+
 export async function chooseCandidate(deps: PlanningDeps, projectId: string, key: string, index: number): Promise<void> {
   const { plan, scene } = findScene(deps, projectId, key);
   const candidate = scene.data.candidates[index];
   if (!candidate) throw new Error("Unknown candidate");
   const seconds = scene.data.seconds ?? (await measure(deps, projectId, key, scene.data.sentences, plan.voice as Voice, undefined, scene.data.spoken));
   const chosen = await useCandidate(deps, { ...scene.data, seconds }, candidate);
-  saveScene(deps, scene.id, { ...chosen, candidates: [candidate, ...scene.data.candidates.filter((_, i) => i !== index)] });
+  saveScene(deps, scene.id, {
+    ...chosen,
+    ai: unsent(scene.data.ai),
+    candidates: [candidate, ...scene.data.candidates.filter((_, i) => i !== index)],
+  });
 }
 
 /** The owner's own search. Free: the candidates are listed for them, not judged by a model. */
@@ -484,5 +622,5 @@ export function setVisual(deps: PlanningDeps, projectId: string, key: string, in
   if (cuesIn(visual).some((cue) => cue >= scene.data.sentences.length)) {
     throw new Error(`This scene has ${scene.data.sentences.length} sentences; a cue points past them`);
   }
-  saveScene(deps, scene.id, { ...scene.data, visual, source: "animation", note: undefined });
+  saveScene(deps, scene.id, { ...scene.data, visual, source: "animation", ai: unsent(scene.data.ai), note: undefined });
 }

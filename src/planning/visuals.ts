@@ -33,6 +33,23 @@ function clampCues(value: unknown, highest: number): unknown {
 
 const digits = (text: string) => text.replace(/(\d)[,  ](?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
 
+const SCALES: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, bn: 1e9, trillion: 1e12 };
+
+/** "1.7 million" also supports 1700000. */
+function writtenOut(text: string): string[] {
+  const plain = text.replace(/(\d),(?=\d{3}\b)/g, "$1");
+  return [...plain.matchAll(/(\d+(?:\.\d+)?)[\s-]*(thousand|million|billion|bn|trillion)\b/gi)].map(([, amount, scale]) =>
+    String(Number((Number(amount) * SCALES[scale!.toLowerCase()]!).toPrecision(15))),
+  );
+}
+
+/** Whether every number in `shown` is stated in `material`; false when it has none. */
+export function figuresMatch(shown: string, material: string): boolean {
+  const known = new Set([...digits(material), ...writtenOut(material)]);
+  const numbers = digits(shown);
+  return numbers.length > 0 && numbers.every((n) => known.has(n));
+}
+
 /** The figures a visual puts on screen as claims. Coordinates, cues and scales are not claims. */
 function claimedNumbers(visual: Visual): string[] {
   switch (visual.template) {
@@ -79,6 +96,11 @@ export function checkVisual(
   }
   // Pictures only come from the media library, and generated cards have none.
   delete params.image;
+  // The one motif draws ships in a canal.
+  delete params.motif;
+  // Added when the video is produced, from what is really in it.
+  delete params.press;
+  delete params.picture;
   const parsed = visualSchema.safeParse(clampCues({ ...params, template: proposal.template }, sentences - 1));
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
@@ -87,7 +109,7 @@ export function checkVisual(
   const visual = parsed.data;
   if (cuesIn(visual).some((cue) => cue >= sentences)) return { problem: "a cue has no sentence" };
 
-  const known = new Set(digits(material));
+  const known = new Set([...digits(material), ...writtenOut(material)]);
   const invented = claimedNumbers(visual).filter((n) => !known.has(n));
   if (invented.length) return { problem: `${invented.join(", ")} is not in the script or its facts` };
 

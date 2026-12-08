@@ -20,11 +20,13 @@ npm run cli -- media list
 
 The second form goes wherever a template takes an image.
 
-- Licences accepted: `public-domain`, `cc0`, `cc-by`, `pexels`, `pixabay`, `own`. Anything else,
+- Licences accepted: `public-domain`, `cc0`, `cc-by`, `pexels`, `pixabay`, `nasa`,
+  `no-known-restrictions`, `own`. Anything else,
   including non-commercial, no-derivatives and share-alike terms, is refused. Check each site's
   current terms yourself; the application records what you state, it cannot verify it.
 - Credits come from the record, not the script.
-- Footage is cropped to the frame and muted. It may be slowed to 0.8x and its last frame held
+- Footage and pictures close to 16:9 fill the frame. Others are shown whole, mounted like a
+  print, so nothing is cut off. Footage is muted. It may be slowed to 0.8x and its last frame held
   for 2 s; a scene that needs more fails with advice.
 - A footage scene is cached, verified and reviewable like any library animation.
 
@@ -42,9 +44,18 @@ into the video's description. A script file can name it as `"music": { "source":
 
 ## Finding footage
 
-Scene planning searches Pexels, Pixabay (free keys: Settings, or `npm run cli -- key pexels`)
-and Wikimedia Commons (no key). Commons results are limited to public domain, CC0 and CC BY, and
-videos to two minutes.
+Scene planning searches Pixabay (free key: Settings, or `npm run cli -- key pixabay`) and, with
+no key, Wikimedia Commons, NASA and the Library of Congress. Pexels has paused new keys; one
+issued earlier still works.
+
+- Commons results are limited to public domain, CC0 and CC BY, and videos to two minutes.
+- NASA results are limited to items not credited to others and not mentioning copyright, and
+  videos to two minutes. NASA's rules still apply: no implied endorsement, and take care with its
+  logos and identifiable people (https://www.nasa.gov/nasa-brand-center/images-and-media/).
+- The Library of Congress gives photographs only, so it is searched for dated scenes and your own
+  photograph searches. An item is used only if its record says there are no known restrictions,
+  which is not a guarantee: check the source page. Requests are spaced to stay under its limit of
+  20 a minute, so these searches are slow.
 
 - The script writer's model compares the candidates. The Claude API is shown a still of each;
   Claude Code sees only their descriptions, so it chooses worse.
@@ -55,6 +66,9 @@ videos to two minutes.
   you approve the finished clip.
 - Any scene can be searched again by hand, given another candidate, a text card or edited
   animation parameters.
+- "Replace with AI video" on any scene has the writer's model write a prompt. Nothing is sent
+  until you confirm the cost, and the scene keeps its picture until you accept the clip. Accepting
+  it retires a generated clip it replaces. Scenes over 17 s are too long for one clip.
 
 ## AI video (xAI Grok)
 
@@ -77,8 +91,9 @@ npm run cli -- clips reject <id> --note "why"
   cropped to the aspect ratio first.
 - Limits per documentary: $5 and 6 approved clips (`budget --video-per-project`,
   `--max-ai-clips`), inside the monthly limit.
-- A clip can be used only once approved, and is always labelled
-  "Illustrative reconstruction (AI-generated)".
+- A clip can be used only once approved. Nothing is drawn over it; the video's description says
+  that some scenes are AI-generated. When uploading to YouTube, also mark realistic generated
+  scenes as altered or synthetic content.
 - xAI documents no idempotency key. If a submission's outcome is unknown, the generation
   becomes `needs_review`, keeps its money held and is not resent: check the xAI console.
 - After 30 minutes without a result the job stops; `jobs retry <jobId>` asks again.
@@ -86,5 +101,6 @@ npm run cli -- clips reject <id> --note "why"
 ## Not done
 
 - No call to the real xAI service has been made yet; tests use a stand-in.
-- No real Pexels or Pixabay call has been made yet; tests use stand-in answers.
+- No real Pexels, Pixabay or Library of Congress search has been made; NASA was tried once. Tests
+  use stand-in answers. The Library's reader follows its documentation, not a live reply.
 - No benchmark. Footage always starts at its first second and is cropped about its centre.

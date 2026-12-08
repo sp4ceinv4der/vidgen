@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { ffmpegPath } from "../ffmpeg.ts";
 import { resolveDataDir, ROOT_DIR } from "../paths.ts";
 import { mapData, mapSources } from "./map.ts";
 import { imagesIn, type Visual } from "./templates.ts";
@@ -49,8 +51,19 @@ function imageBytes(file: string, dataDir: string): Buffer {
   }
 }
 
-const dataUrl = (file: string, dataDir: string) =>
-  `data:image/${file.endsWith(".png") ? "png" : "jpeg"};base64,${imageBytes(file, dataDir).toString("base64")}`;
+/** One representative frame from the opening of a piece of footage. */
+const frameOf = (file: string) =>
+  execFileSync(
+    ffmpegPath("ffmpeg"),
+    ["-v", "error", "-i", file, "-vf", "thumbnail=90,scale=1280:-2", "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "pipe:1"],
+    { maxBuffer: 32 * 1024 * 1024 },
+  );
+
+const dataUrl = (file: string, dataDir: string) => {
+  const footage = /\.(?:mp4|mov|webm)$/.test(file);
+  const bytes = footage ? frameOf(imagePath(file, dataDir)) : imageBytes(file, dataDir);
+  return `data:image/${file.endsWith(".png") ? "png" : "jpeg"};base64,${bytes.toString("base64")}`;
+};
 
 export interface SceneRenderSpec {
   visual: Visual;
@@ -78,6 +91,7 @@ export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): st
     ...(isMap ? [...D3.map((file) => readFileSync(file, "utf8")), asset("geo.js")] : []),
     asset("design.js"),
     asset("runtime.js"),
+    asset("collage.js"),
     asset(`templates/${visual.template}.js`),
   ];
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -96,6 +110,7 @@ export function templateFingerprint(visual: Visual, dataDir = resolveDataDir()):
     .update(asset(`templates/${visual.template}.js`))
     .update(asset("design.js"))
     .update(asset("runtime.js"))
+    .update(asset("collage.js"))
     .update(asset("style.css"))
     .update(source("./page.ts"))
     .update(source("./renderer.ts"));

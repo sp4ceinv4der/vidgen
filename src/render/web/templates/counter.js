@@ -1,11 +1,11 @@
 window.TEMPLATES.counter = (T) => {
-  const { visual, stage, el, drawing, svg, place, at, enter, count, footnote, on, tween, colour, ease } = T;
+  const { visual, stage, el, drawing, svg, place, at, enter, count, fit, footnote, on, tween, colour, ease } = T;
   stage.classList.add("dark");
   const start = visual.cue === undefined ? 0.5 : at(visual.cue);
   const box = el(stage, "counter");
   el(box, "kicker", visual.kicker).dataset.text = visual.kicker;
   if (visual.prefix) place(el(box, "h2", visual.prefix), { marginTop: 60 }).dataset.text = visual.prefix;
-  count(el(box, "number"), visual.value, start, 3);
+  fit(count(el(box, "number"), visual.value, start, 3), 260, 100);
   place(el(box, "h2", visual.label), { marginTop: 12 }).dataset.text = visual.label;
   place(el(box, "label", visual.iconLabel), { marginTop: 56, color: "var(--mist)" }).dataset.text = visual.iconLabel;
   enter(box, 0.3);

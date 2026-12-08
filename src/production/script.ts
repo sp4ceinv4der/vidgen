@@ -11,7 +11,7 @@ const sceneSchema = z.object({
   /** Scenes of one chapter share it; used for the video's chapter list. */
   chapter: text.optional(),
   /** Kokoro truncates long input, so each sentence is synthesized on its own. */
-  narration: z.array(text.max(300)).min(1),
+  narration: z.array(text.max(300)),
   /** The narration with delivery tags for voices that act on them. */
   spoken: z.array(text.max(600)).optional(),
   /** Silence before narration starts; never shorter than the transition. */
@@ -49,6 +49,9 @@ export const scriptSchema = z
     script.scenes.forEach((scene, index) => {
       if (seen.has(scene.id)) context.addIssue({ code: "custom", message: `duplicate scene id ${scene.id}` });
       seen.add(scene.id);
+      if (!scene.narration.length && scene.visual.template !== "outro") {
+        context.addIssue({ code: "custom", path: ["scenes", index], message: "only the closing card may be silent" });
+      }
       const highest = Math.max(-1, ...cuesIn(scene.visual));
       if (highest >= scene.narration.length) {
         context.addIssue({

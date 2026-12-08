@@ -17,7 +17,7 @@ import type { Script } from "../production/script.ts";
 export const GENERATED_LABEL = "Illustrative reconstruction (AI-generated)";
 
 /** Only these are accepted. Anything else, including unknown terms, is refused. */
-export const LICENCES = ["public-domain", "cc0", "cc-by", "pexels", "pixabay", "own", "ai-generated"] as const;
+export const LICENCES = ["public-domain", "cc0", "cc-by", "pexels", "pixabay", "nasa", "no-known-restrictions", "own", "ai-generated"] as const;
 
 const TYPES: Record<string, "video" | "image" | "audio"> = {
   mp4: "video", mov: "video", webm: "video", jpg: "image", png: "image", mp3: "audio", wav: "audio", m4a: "audio",
@@ -117,6 +117,9 @@ function lookUp(db: Db, dataDir: string, reference: string): Media {
   return item;
 }
 
+/** Some library records repeat a name ("Unknown author Unknown author"). */
+const tidy = (credit: string) => credit.replace(/(Unknown author)(?:s+)+/gi, "$1");
+
 /**
  * Fills in the credit of every library picture and clip a script uses, plus the label on
  * generated ones. Whatever the script itself says there is replaced.
@@ -128,11 +131,11 @@ export function resolveMedia(db: Db, dataDir: string, script: Script): Script {
     const object = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, walk(child)]));
     if (typeof object.file === "string" && object.file.startsWith("media/")) {
       const item = lookUp(db, dataDir, object.file);
-      object.credit = item.origin === "generated" ? `${GENERATED_LABEL}. ${item.credit}` : item.credit;
+      object.credit = item.origin === "generated" ? `${GENERATED_LABEL}. ${item.credit}` : tidy(item.credit);
     }
     if (object.template === "clip") {
       const item = lookUp(db, dataDir, object.source as string);
-      object.credit = item.credit;
+      object.credit = tidy(item.credit);
       if (item.origin === "generated") object.label = GENERATED_LABEL;
       else delete object.label;
     }

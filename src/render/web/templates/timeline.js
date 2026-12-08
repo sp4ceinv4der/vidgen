@@ -1,18 +1,18 @@
 window.TEMPLATES.timeline = (T) => {
   const { visual, stage, colour, ease, time, clamp, el, drawing, svg, place, on, tween, at, enter, header } = T;
   const { from, to, events, period } = visual;
-  stage.classList.add("dark");
+  T.sheet();
   header(visual);
   const x = (year) => 120 + ((year - from) / (to - from)) * 1680;
   const AXIS = 900;
 
   const art = drawing();
-  const axis = svg(art, "line", { x1: 120, y1: AXIS, x2: 120, y2: AXIS, stroke: colour.mist, "stroke-width": 4 });
+  const axis = svg(art, "line", { x1: 120, y1: AXIS, x2: 120, y2: AXIS, stroke: colour.ink, "stroke-width": 4 });
   const grow = tween(0.5, 1.4, ease.inOut);
   on((t) => axis.setAttribute("x2", 120 + 1680 * grow(t)));
   const step = to - from > 60 ? 10 : 5;
   for (let year = Math.ceil(from / step) * step; year <= to; year += step) {
-    const tick = svg(art, "line", { x1: x(year), y1: AXIS, x2: x(year), y2: AXIS + 16, stroke: colour.mist, "stroke-width": 3 });
+    const tick = svg(art, "line", { x1: x(year), y1: AXIS, x2: x(year), y2: AXIS + 16, stroke: colour.ink, "stroke-width": 3 });
     const label = place(el(stage, "tick-label", String(year)), { left: x(year) - 30, top: AXIS + 34 });
     const p = tween(0.5 + 1.2 * ((year - from) / (to - from)));
     on((t) => (label.style.opacity = tick.style.opacity = p(t)));
@@ -30,9 +30,9 @@ window.TEMPLATES.timeline = (T) => {
   }
 
   const starts = events.map((e) => at(e.cue));
-  const playhead = svg(art, "circle", { cy: AXIS, r: 0, fill: colour.highlight, stroke: colour.night, "stroke-width": 6 });
+  const playhead = svg(art, "circle", { cy: AXIS, r: 0, fill: colour.signal, stroke: colour.paper, "stroke-width": 6 });
   events.forEach((event, i) => {
-    const dot = svg(art, "circle", { cx: x(event.year), cy: AXIS, r: 0, fill: colour.paper });
+    const dot = svg(art, "circle", { cx: x(event.year), cy: AXIS, r: 0, fill: colour.ink });
     const p = tween(starts[i], time.quick);
     on((t) => dot.setAttribute("r", 13 * p(t)));
   });

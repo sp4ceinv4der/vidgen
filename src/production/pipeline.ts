@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { appendFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
@@ -43,7 +43,7 @@ export const PRODUCTION_TYPES = [PRODUCTION_JOB, ...STEP_TYPES];
 const JOB_TYPES = PRODUCTION_TYPES;
 /** Steps that may run several at a time: each works on its own files in its own processes. */
 export const PARALLEL_TYPES = [RENDER_JOB, SEGMENT_JOB];
-const SEGMENT_VERSION = 2;
+const SEGMENT_VERSION = 3;
 const COMPOSE_VERSION = 4;
 
 const outputSchema = z.object({
@@ -123,6 +123,10 @@ function findAsset(deps: ProductionDeps, relativePath: string) {
 
 function sceneAudio(deps: ProductionDeps, run: Run): (SceneAudio & { path: string; key: string })[] | undefined {
   const result = run.script.scenes.map((scene) => {
+    // The closing card says nothing.
+    if (!scene.narration.length) {
+      return { id: scene.id, audioSeconds: 0, sentences: [], leadSeconds: scene.leadSeconds, path: "", key: "silent" };
+    }
     const key = narrationKey(deps, run.script.voice, scene.narration, scene.spoken);
     const asset = findAsset(deps, narrationPath(run.projectId, scene.id, key));
     if (!asset) return undefined;
@@ -208,6 +212,7 @@ export function productionStatus(deps: ProductionDeps, input: Script, output: Ou
   const run: Run = { projectId: project.id, script, output: outputSchema.parse(output) };
   const total = script.scenes.length;
   const narrated = script.scenes.filter((scene) => {
+    if (!scene.narration.length) return true;
     const key = narrationKey(deps, script.voice, scene.narration, scene.spoken);
     return findAsset(deps, narrationPath(project.id, scene.id, key));
   }).length;
@@ -325,6 +330,7 @@ function orchestrate(deps: ProductionDeps, pollMs: number): JobHandler {
     if (!audio) {
       await requireDiskSpace(deps.dataDir);
       for (const scene of script.scenes) {
+        if (!scene.narration.length) continue;
         const key = narrationKey(deps, script.voice, scene.narration, scene.spoken);
         if (findAsset(deps, narrationPath(projectId, scene.id, key))) continue;
         ensureJob(deps, NARRATION_JOB, `${projectId}:${scene.id}:${key}`, {
@@ -440,8 +446,22 @@ export async function ensureNarration(
   let sentences: SentenceTiming[] = [];
   let audioSeconds = 0;
   await requireDiskSpace(deps.dataDir);
+  const same = deps.db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.projectId, projectId), eq(assets.kind, "audio"), eq(assets.cacheKey, key)))
+    .all()
+    .find((asset) => findAsset(deps, asset.relativePath));
+  if (same) {
+    // Planning a retold script renumbers its scenes; a paid voice must not be charged again.
+    await writeAtomically(toAbsolute(deps.dataDir, relativePath), (partial) =>
+      copyFile(toAbsolute(deps.dataDir, same.relativePath), partial),
+    );
+    await saveAsset(deps, { projectId, kind: "audio", relativePath, mimeType: "audio/wav", sceneKey: sceneId, cacheKey: key, metadata: same.metadata });
+    return narrationMetadata.parse(same.metadata);
+  }
   await writeAtomically(toAbsolute(deps.dataDir, relativePath), async (partial) => {
-    sentences = await narrate(deps.tts, narration, voice, partial, signal, spoken);
+    sentences = await narrate(deps.tts, narration, voice, partial, signal, spoken, projectId);
     audioSeconds = Number((await probe(partial)).format.duration);
   });
   const generationMs = Date.now() - started;
@@ -572,7 +592,7 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
       const { music } = run.script;
       const bed: Music | undefined = music && { file: absolute(`library/${music.source}`), levelDb: production.music.levelDb };
       try {
-        await writeNarrationTrack(timeline, audio.map((a) => absolute(a.path)), narration);
+        await writeNarrationTrack(timeline, audio.map((a) => a.path && absolute(a.path)), narration);
         await writeSegmentList(
           list,
           plan.segments.map((s) => ({ file: absolute(s.path), frames: segmentFrames(s.spec) })),

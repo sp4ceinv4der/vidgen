@@ -1,4 +1,5 @@
 // https://www.pexels.com/api/documentation/
+// New keys were paused in late 2026; keys issued earlier still work.
 import { getJson, type StockItem, type StockKind, type StockProvider } from "./types.ts";
 
 interface Videos {
@@ -30,6 +31,7 @@ export class PexelsSearch implements StockProvider {
   readonly id = "pexels";
   readonly name = "Pexels";
   readonly keyVariable = "PEXELS_API_KEY";
+  readonly keysPaused = true;
   private readonly apiKey: () => string | undefined;
   private readonly fetcher: typeof fetch;
 

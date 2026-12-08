@@ -154,3 +154,11 @@ progress { width: 100%; accent-color: var(--action); }
 .language button { flex: 1; padding: 4px 6px; font-size: 12px; background: transparent; border-color: var(--night-soft); color: var(--mist); }
 .language button[aria-pressed="true"] { font-weight: 600; background: #fff; border-color: #fff; color: var(--night); }
 .language + .connection { margin-top: 0; }
+
+.thumbnails { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+.thumbnails button { padding: 3px; }
+.thumbnails button.chosen { outline: 3px solid #f5c33b; }
+.thumbnails img { display: block; width: 220px; }
+.thumbnail-small { display: block; width: 168px; border-radius: 4px; }
+.copyable { padding: 0; list-style: none; }
+.copyable li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }

@@ -1,22 +1,59 @@
 import { t } from "../lib/i18n.ts";
 import { useState } from "react";
-import type { SceneInfo } from "../../../src/server/contract.ts";
+import type { ClipEstimate, SceneInfo } from "../../../src/server/contract.ts";
 import { money } from "../lib/format.ts";
 import { send } from "../lib/send.ts";
 import { useAction } from "../lib/useAction.ts";
 
 const SOURCES = { animation: t("Animation"), stock: t("Library footage"), ai: t("AI-generated") };
 
-export function SceneCard(props: { id: string; number: number; scene: SceneInfo; reload: () => void; locked: boolean }) {
-  const { id, number, scene, reload, locked } = props;
+export function SceneCard(props: {
+  id: string;
+  number: number;
+  scene: SceneInfo;
+  providers: string[];
+  reload: () => void;
+  locked: boolean;
+}) {
+  const { id, number, scene, providers, reload, locked } = props;
   const { busy, failure, run } = useAction(reload);
-  const [query, setQuery] = useState("");
+  const [typed, setQuery] = useState<string>();
+  const query = typed ?? scene.query;
   const [kind, setKind] = useState<"video" | "image">("video");
   const [json, setJson] = useState<string>();
   const [prompt, setPrompt] = useState<string>();
+  const [provider, setProvider] = useState(providers[0] ?? "");
+  const [writing, setWriting] = useState(false);
   const path = `/projects/${id}/scenes/${scene.key}`;
   const off = busy || locked;
   const { clip, rendered, media } = scene;
+  const unsent = clip?.status === "suggested" || clip?.status === "failed";
+  const canReplace = !clip || unsent || clip.status === "approved";
+  const canSend = unsent && (clip.replacement || scene.source === "animation");
+
+  async function replace() {
+    setWriting(true);
+    await run(async () => {
+      await send("POST", `${path}/replace`);
+      setPrompt(undefined);
+    });
+    setWriting(false);
+  }
+
+  const sendClip = () =>
+    run(async () => {
+      if (prompt !== undefined && prompt !== clip!.prompt) await send("PUT", `${path}/prompt`, { prompt });
+      const estimate = await send<ClipEstimate>("POST", `/projects/${id}/clips/estimate`, { provider });
+      const one = estimate.clips.find((c) => c.key === scene.key);
+      if (!one) throw new Error(t("This clip cannot be sent now."));
+      const question = t("Send this clip to {provider} for {cost}? Length: {seconds} s.", {
+        provider,
+        cost: money(one.micros),
+        seconds: one.seconds,
+      });
+      if (!window.confirm(`${question}\n\n${one.prompt}`)) return;
+      await send("POST", `/projects/${id}/clips/send`, { provider, keys: [scene.key] });
+    });
 
   return (
     <article className="panel scene">
@@ -79,6 +116,14 @@ export function SceneCard(props: { id: string; number: number; scene: SceneInfo;
             </div>
           )}
 
+          {canReplace && (
+            <div className="actions">
+              <button disabled={off} onClick={() => void replace()}>
+                {writing ? t("Writing the prompt…") : t("Replace with AI video")}
+              </button>
+            </div>
+          )}
+
           {clip && (
             <fieldset>
               <legend>
@@ -97,7 +142,7 @@ export function SceneCard(props: { id: string; number: number; scene: SceneInfo;
                 </div>
               )}
               {clip.url && <video src={clip.url} controls preload="metadata" />}
-              {(clip.status === "suggested" || clip.status === "failed") && (
+              {unsent && (
                 <>
                   <textarea aria-label={t("Prompt")} rows={3} value={prompt ?? clip.prompt} onChange={(e) => setPrompt(e.target.value)} />
                   {prompt !== undefined && prompt !== clip.prompt && (
@@ -107,6 +152,25 @@ export function SceneCard(props: { id: string; number: number; scene: SceneInfo;
                       </button>
                     </div>
                   )}
+                  <div className="actions">
+                    {canSend && (
+                      <>
+                        <select aria-label={t("Video provider")} value={provider} onChange={(e) => setProvider(e.target.value)}>
+                          {providers.map((p) => (
+                            <option key={p}>{p}</option>
+                          ))}
+                        </select>
+                        <button className="primary" disabled={off || !provider} onClick={() => void sendClip()}>
+                          {t("See cost and send…")}
+                        </button>
+                      </>
+                    )}
+                    {clip.replacement && (
+                      <button disabled={off} onClick={() => void run(() => send("PUT", `${path}/prompt`, { prompt: "" }))}>
+                        {t("Keep the current picture")}
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
               {(clip.status === "ready" || clip.status === "approved") && (

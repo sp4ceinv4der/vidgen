@@ -9,6 +9,7 @@ import { runTool } from "../src/ffmpeg.ts";
 import { Worker } from "../src/jobs/worker.ts";
 import { factCheckHandlers } from "../src/scriptwriting/factcheck.ts";
 import { scriptHandlers, type ScriptDeps } from "../src/scriptwriting/engine.ts";
+import { retellHandlers } from "../src/scriptwriting/retell.ts";
 import { planningHandlers, type PlanningDeps } from "../src/planning/engine.ts";
 import { LlmRegistry, type LlmProvider, type LlmRequest } from "../src/providers/llm/types.ts";
 import type { SearchProvider } from "../src/providers/search/types.ts";
@@ -48,6 +49,30 @@ const footage = (show: string, from: number, queries: string[], aiPrompt = "") =
 });
 
 function answer(prompt: string): object {
+  if (prompt.includes("publish this video on YouTube")) {
+    return {
+      titles: ["The canal story"],
+      hook: "One canal changed trade.",
+      hashtags: ["# Canal History", "#ships", "#ships"],
+      tags: ["canals", "#shipping"],
+      thumbnails: [
+        { words: "The lost canal", picture: "A ship", number: "9999" },
+        { words: "Still open today", picture: "Water", number: "9999" },
+      ],
+      pinnedComment: "Which canal next?",
+    };
+  }
+  if (prompt.includes("Tell it again as a new video")) {
+    assert.match(prompt, /The owner asks: Open with the ships/);
+    const chapter = (title: string, facts: string[]) => ({ title, purpose: "Explain", facts });
+    return { title: "Canals, told backwards", summary: "Again.", chapters: [chapter("The end first", ["F2.1"]), chapter("Then the rest", ["F1.1"])] };
+  }
+  if (prompt.includes("A documentary is being told again")) {
+    return prompt.includes("Write chapter 1,")
+      ? { paragraphs: [{ text: "One canal opened.", facts: ["F2.1", "F9.9"] }], productionNotes: "" }
+      : { paragraphs: [{ text: "It joined every ocean.", facts: ["F1.1"] }], productionNotes: "" };
+  }
+  if (prompt.includes("text-to-video model")) return { prompt: "A cargo ship glides along a canal at dawn" };
   if (prompt.includes("search queries")) return { queries: ["canals"] };
   if (prompt.includes("Plan a documentary")) {
     return {
@@ -68,11 +93,18 @@ function answer(prompt: string): object {
       ? { issues: [{ paragraph: 1, sentence: "It joined every ocean.", verdict: "unsupported", explanation: "No passage says so.", suggestion: "" }] }
       : { issues: [] };
   }
+  if (prompt.includes("There are pictures and clips from earlier work")) {
+    return { placements: [{ picture: "R1", scene: "c9-s9" }, { picture: "R1", scene: "c1-s1" }, { picture: "R1", scene: "c2-s1" }] };
+  }
   if (prompt.includes("Divide these sentences into scenes")) {
     // The first chapter finds footage; the others find none and may be generated.
     return prompt.includes("Chapter 1 of")
       ? { scenes: [footage("footage", 0, ["good ship"])] }
       : { scenes: [footage("footage", 0, ["nothing"], prompt.includes("Chapter 2 of") ? "A quiet canal at dawn" : "")] };
+  }
+  if (prompt.includes("Those marked CARD")) {
+    const card = (id: number, text: string, highlight: string) => ({ id, kicker: "The twist", lines: [{ text, sentence: 7, highlight }] });
+    return { cards: [card(0, "Everyone expects a wall.", "wall"), card(1, "It cost 9999 lives.", "")] };
   }
   if (prompt.includes("Score each from 0 to 10")) return { best: 1, scores: [9], reason: "Right subject." };
   return { paragraphs: [{ text: "One canal opened.", facts: ["F1.1"] }], productionNotes: "A map." };
@@ -141,7 +173,7 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     assert.equal(response.statusCode, status, `${method} ${url}: ${response.body}`);
     return response.json<T>();
   };
-  const worker = new Worker(app.queue, { ...scriptHandlers(scripts), ...factCheckHandlers(scripts), ...planningHandlers(planning) });
+  const worker = new Worker(app.queue, { ...scriptHandlers(scripts), ...factCheckHandlers(scripts), ...retellHandlers(scripts), ...planningHandlers(planning) });
   const run = async () => {
     while (await worker.runOnce());
   };
@@ -180,8 +212,16 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     assert.deepEqual(page.plan!.scenes.map((s) => [s.source, s.template]), [["stock", "clip"], ["animation", "kinetic"], ["animation", "kinetic"]]);
     assert.equal(page.plan!.scenes[0]!.media!.credit, "Video: Ann / Library");
     assert.equal(page.plan!.scenes[1]!.clip!.status, "suggested");
+    assert.equal(page.plan!.scenes[0]!.query, "good ship", "the search box starts with what the planner looked for");
     assert.equal(page.plan!.scenes[2]!.clip, null);
     assert.equal(app.queue.list().filter((j) => j.type.startsWith("video.")).length, 0, "nothing is sent by planning");
+
+    // Text cards can be rewritten without planning again; a figure the script lacks is refused.
+    assert.deepEqual(await send("POST", `/projects/${id}/scenes/cards`, {}), { rewritten: 1 });
+    const cards = (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes;
+    assert.deepEqual(cards[1]!.visual.lines, [{ text: "Everyone expects a wall.", cue: 0, highlight: "wall" }]);
+    assert.doesNotMatch(JSON.stringify(cards[2]!.visual), /9999/);
+    assert.equal(cards[1]!.clip!.status, "suggested", "the suggested clip survives");
 
     // The simulated provider cannot be used in a video, so the clip is sent but never approved.
     const estimate = await send<{ totalMicros: number; clips: { key: string }[] }>("POST", `/projects/${id}/clips/estimate`, { provider: "fake" });
@@ -209,11 +249,125 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     await send("POST", `/projects/${id}/thumbnail`, { source: "media/other.jpg", words: "Two words" }, 400);
     await send("POST", `/projects/${id}/thumbnail`, { source, words: "The lost canal" });
     const [withThumbnail] = await send<ProductionInfo[]>("GET", "/production");
-    const thumbnail = await server.inject({ url: withThumbnail!.thumbnailUrl!, headers: { host: "localhost:4310" } });
+    assert.deepEqual(withThumbnail!.cost, { clipsMicros: 0, narrationMicros: 0, writingMicros: 0, spentMicros: 0, toComeMicros: 0 });
+    const thumbnail = await server.inject({ url: withThumbnail!.thumbnails[0]!.url, headers: { host: "localhost:4310" } });
     assert.equal(thumbnail.headers["content-type"], "image/jpeg");
     assert.ok(thumbnail.rawPayload.length > 5_000);
+
+    // The publishing kit, then three thumbnails drawn from it, one of which can be redrawn.
+    await send("POST", `/projects/${id}/publishing-ideas`, {});
+    await send("POST", `/projects/${id}/thumbnails`, {});
+    const [kit] = await send<ProductionInfo[]>("GET", "/production");
+    assert.deepEqual(kit!.ideas!.hashtags, ["#CanalHistory", "#ships"]);
+    assert.deepEqual(kit!.ideas!.tags, ["canals", "shipping"]);
+    assert.match(kit!.kitDescription!, /^One canal changed trade\.[\s\S]*Sources[\s\S]*#CanalHistory #ships$/);
+    assert.deepEqual(
+      kit!.thumbnails.map((x) => [x.slot, x.settings!.layout]),
+      [[1, "words"], [2, "words"], [3, "pointer"]],
+      "a figure the video never states is not drawn",
+    );
+    await send("POST", `/projects/${id}/thumbnail`, { slot: 2, source, words: "Two words", layout: "number" }, 400);
+    await send("POST", `/projects/${id}/thumbnail`, { slot: 2, source, words: "Two words", layout: "number", number: "99%" });
+    const [redrawn] = await send<ProductionInfo[]>("GET", "/production");
+    assert.equal(redrawn!.thumbnails[1]!.settings!.number, "99%");
     const secret = await server.inject({ url: "/files/projects/%2e%2e/secrets.json", headers: { host: "localhost:4310" } });
     assert.notEqual(secret.statusCode, 200);
+
+    // Any scene can be given a generated clip instead. It keeps its picture until one is accepted.
+    const scene = async () => (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes[0]!;
+    const generate = async () => {
+      await send("POST", `/projects/${id}/scenes/c1-s1/replace`, {});
+      const asked = await scene();
+      assert.equal(asked.clip!.status, "suggested");
+      assert.equal(asked.clip!.replacement, true);
+      assert.match(asked.clip!.prompt, /cargo ship/);
+      await send("POST", `/projects/${id}/clips/send`, { provider: "fake", keys: ["c1-s1"] });
+      while (app.queue.pending([VIDEO_SEND_JOB]) > 0) await clips.runOnce();
+      assert.equal((await scene()).clip!.status, "ready");
+      await send("POST", `/projects/${id}/scenes/c1-s1/replace`, {}, 400);
+    };
+    const verdict = (value: "approved" | "rejected") => send("POST", `/projects/${id}/scenes/c1-s1/clip`, { verdict: value });
+    const latest = () =>
+      app.db.$client.prepare("select id, project_id as project from generations order by rowid desc limit 1").get() as {
+        id: string;
+        project: string;
+      };
+    const reviewOf = (generation: string) =>
+      (app.db.$client.prepare("select review_status as review from generations where id = ?").get(generation) as { review: string }).review;
+    // Stands in for a real provider, whose clips may be accepted and are never identical.
+    const accept = async (colour: string) => {
+      const { id: generation, project } = latest();
+      app.db.$client.prepare("update generations set simulated = 0 where id = ?").run(generation);
+      await runTool("ffmpeg", [
+        "-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${colour}:s=1280x720:r=15:d=4`, "-c:v", "mpeg4",
+        path.join(dataDir, "projects", project, "assets", `${generation}.mp4`),
+      ]);
+      await verdict("approved");
+      return generation;
+    };
+
+    await generate();
+    assert.equal((await scene()).source, "stock");
+    await verdict("rejected");
+    assert.equal((await scene()).source, "stock", "the footage stays when the new clip is rejected");
+    await send("PUT", `/projects/${id}/scenes/c1-s1/prompt`, { prompt: "" });
+    assert.equal((await scene()).clip, null);
+
+    await generate();
+    const firstClip = await accept("red");
+    assert.equal((await scene()).source, "ai");
+    // At the limit of approved clips, one can still be swapped for another.
+    await send("PUT", "/settings/video", { maxUsdPerProject: 100, maxApprovedClipsPerProject: 1 });
+    const shown = (await scene()).media!.url;
+    await generate();
+    assert.equal((await scene()).media!.url, shown);
+    const second = await accept("blue");
+    assert.notEqual((await scene()).media!.url, shown);
+    assert.deepEqual([reviewOf(firstClip), reviewOf(second)], ["rejected", "approved"]);
+    const [paid] = await send<ProductionInfo[]>("GET", "/production");
+    assert.ok(paid!.cost.clipsMicros > 0 && paid!.cost.spentMicros === paid!.cost.clipsMicros, "clips that were paid for are counted");
+
+    // The same facts told another way: a new draft, planned with the footage there already is.
+    const clipShown = (await scene()).media!.url;
+    await send("POST", `/projects/${id}/script/retell`, { wishes: "Open with the ships" });
+    await send("POST", `/projects/${id}/script/retell`, {}, 400);
+    await run();
+    const told = await send<ScriptPage>("GET", `/projects/${id}/script`);
+    assert.deepEqual(told.retelling, { running: false, done: 2, total: 2, error: null });
+    const retold = told.version!;
+    assert.equal(retold.version, 3);
+    assert.equal(retold.status, "draft");
+    assert.equal(retold.title, "Canals, told backwards");
+    assert.deepEqual(retold.chapters.map((c) => c.paragraphs[0]!.facts), [["F2.1"], ["F1.1"]], "unknown facts are dropped");
+    await send("POST", `/projects/${id}/script/approve`, { version: 3, acknowledged: true });
+    await send("POST", `/projects/${id}/scenes/plan`, {});
+    await run();
+    const again = (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!;
+    assert.equal(again.status, "done", again.error ?? "");
+    assert.equal(again.scenes[0]!.source, "ai", "the clip that was paid for is used again");
+    assert.equal(again.scenes[0]!.media!.url, clipShown);
+    assert.equal(again.scenes[1]!.source, "animation", "a clip is placed once");
+    assert.ok(again.scenes.every((s) => s.rendered === null), "the old video's clips are not shown on new scenes");
+    const spoken = context.tts.calls;
+    await send("POST", `/projects/${id}/produce`, { width: 320, height: 180, fps: 10 });
+    await app.runProduction({ concurrency: 1 });
+    const [rebuilt] = await send<ProductionInfo[]>("GET", "/production");
+    assert.equal(rebuilt!.status, "succeeded", rebuilt!.failures.join("; "));
+    assert.equal(context.tts.calls, spoken, "sentences that were already recorded are not recorded again");
+
+    // Swapping a clip that an earlier plan also shows does not throw it away.
+    await generate();
+    const third = await accept("green");
+    assert.deepEqual([reviewOf(second), reviewOf(third)], ["approved", "approved"]);
+
+    // Another documentary is offered the approved clips too.
+    const other = await send<{ id: string }>("POST", "/projects", { topic: "More canals", minutes: 3, chapters: 3, voice: "bm_george" });
+    await run();
+    await send("POST", `/projects/${other.id}/script/approve`, { version: 1, acknowledged: true });
+    await send("POST", `/projects/${other.id}/scenes/plan`, {});
+    await run();
+    const theirs = (await send<ScenesPage>("GET", `/projects/${other.id}/scenes`)).plan!;
+    assert.equal(theirs.scenes[0]!.source, "ai", theirs.error ?? "");
   } finally {
     await server.close();
     destroy(context);
