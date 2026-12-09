@@ -7,7 +7,6 @@ window.TEMPLATES.title = (T) => {
   else backdrop(visual.press, "paper");
   if (beside) {
     framed(stage, visual.image, { maxWidth: 740, maxHeight: 820 });
-    enter(el(stage, "credit", visual.image.credit), 1.2, { y: 0 }).classList.add("beside");
   } else if (visual.image) {
     // The one continuous move in the system: a very slow push into a still photograph.
     const frame = picture(stage, visual.image, { left: 0, top: 0, width: 1920, height: 1080 }, [
@@ -18,8 +17,6 @@ window.TEMPLATES.title = (T) => {
     const scrim = el(stage, "scrim");
     scrim.style.background =
       "linear-gradient(20deg, rgba(15,21,30,0.97) 12%, rgba(15,21,30,0.78) 45%, rgba(15,21,30,0.3) 100%)";
-    const credit = el(stage, "credit over", visual.image.credit);
-    enter(credit, 1.2, { y: 0 });
   }
   const cover = el(stage, "cover");
   if (visual.footnotes) cover.style.bottom = "230px";

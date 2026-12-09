@@ -69,6 +69,11 @@ issued earlier still works.
 - "Replace with AI video" on any scene has the writer's model write a prompt. Nothing is sent
   until you confirm the cost, and the scene keeps its picture until you accept the clip. Accepting
   it retires a generated clip it replaces. Scenes over 17 s are too long for one clip.
+- "Use an AI clip you already have" on any scene lists every finished clip from any
+  documentary, rejected ones included. Using one sends nothing; one not accepted is accepted then,
+  and counts towards the limit of its documentary. A new plan never places a rejected clip itself.
+- Footage from earlier plans of a documentary can be found again by a new plan; only what the
+  same plan already shows is left out of its searches.
 
 ## AI video (xAI Grok)
 

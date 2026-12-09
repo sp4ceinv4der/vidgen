@@ -1,15 +1,17 @@
 // Generated clips for scenes without good footage. Nothing is sent until the owner names the
 // provider and confirms the cost; a finished clip is used only once they approve it.
-import { eq } from "drizzle-orm";
-import { assets, generations, media, plannedScenes } from "../db/schema.ts";
+import { desc, eq } from "drizzle-orm";
+import { assets, generations, media, plannedScenes, projects } from "../db/schema.ts";
 import { production } from "../production/config.ts";
-import type { VideoRequest } from "../providers/types.ts";
+import { videoRequestSchema, type VideoRequest } from "../providers/types.ts";
 import { versionsOf } from "../scriptwriting/editing.ts";
 import { SYSTEM } from "../scriptwriting/prompts.ts";
 import { callModel } from "../services/llm.ts";
 import { selectModel } from "../providers/select.ts";
 import { requestVideo, reviewClip, VIDEO_SEND_JOB } from "../services/generation.ts";
-import { changeScene, clipVisual, findScene, latestPlan, LONGEST_GENERATED_SECONDS, measure, type PlanningDeps } from "./engine.ts";
+import type { ClipEstimate } from "../server/contract.ts";
+import { sameShot, takenShots } from "./shots.ts";
+import { changeScene, clipVisual, findScene, latestPlan, LONGEST_GENERATED_SECONDS, longEnough, measure, type PlanningDeps } from "./engine.ts";
 import type { Voice } from "./delivery.ts";
 import { clipPromptPrompt, clipPromptSchema, type SceneData } from "./model.ts";
 import { textCard } from "./visuals.ts";
@@ -87,6 +89,11 @@ export async function replaceWithClip(deps: PlanningDeps, projectId: string, key
       shows: data.footage?.shows ?? "",
       seconds,
       previous: data.ai?.prompt ?? "",
+      shots: takenShots(
+        deps.llm.db,
+        projectId,
+        plan.scenes.flatMap((s) => (s.key !== key && s.data.ai ? [s.data.ai.prompt] : [])),
+      ),
     }),
     schema: clipPromptSchema,
     maxOutputTokens: 8_000,
@@ -113,11 +120,21 @@ function waiting(deps: PlanningDeps, projectId: string) {
 /** What sending the suggestions to a provider would cost. */
 export async function estimateClips(deps: PlanningDeps, projectId: string, provider: string) {
   const { registry, prices } = deps.generation;
-  const clips = [];
+  const clips: ClipEstimate["clips"] = [];
+  const sent = deps.llm.db
+    .select()
+    .from(generations)
+    .where(eq(generations.projectId, projectId))
+    .all()
+    .filter((g) => g.status === "succeeded")
+    .map((g) => videoRequestSchema.parse(g.request).prompt);
   for (const scene of waiting(deps, projectId)) {
     const wanted = clipRequest(scene.data.ai!.prompt, scene.data.seconds ?? 8);
     const { model, estimate } = await selectModel(registry, prices, wanted, { provider });
-    clips.push({ key: scene.key, title: scene.data.title, prompt: scene.data.ai!.prompt, seconds: wanted.durationSeconds, model, micros: estimate.micros });
+    const { prompt } = scene.data.ai!;
+    // Paid for before, here or earlier in this very batch.
+    const repeat = [...sent, ...clips.map((c) => c.prompt)].some((other) => sameShot(other, prompt));
+    clips.push({ key: scene.key, title: scene.data.title, prompt, seconds: wanted.durationSeconds, model, micros: estimate.micros, repeat });
   }
   return { clips, totalMicros: clips.reduce((sum, c) => sum + c.micros, 0) };
 }
@@ -176,6 +193,70 @@ export async function reviewSceneClip(deps: PlanningDeps, projectId: string, key
     source,
     ai: { prompt, replace: source !== "animation" || undefined },
     note: "The generated clip was rejected. Change the prompt and send it again, or choose something else.",
+  });
+}
+
+/**
+ * Every finished clip from any documentary, for the owner to use again at no cost. Rejected ones
+ * are listed too: the owner may change their mind, though planning never places one by itself. `scene` is the number of the scene in this documentary's plan that already shows it.
+ */
+export function ownClips(deps: PlanningDeps, projectId: string) {
+  const { db } = deps.llm;
+  const onScreen = new Map<string, number>();
+  latestPlan(deps, projectId)?.scenes.forEach(({ data }, i) => {
+    const id = shownGeneration(deps, data);
+    if (id) onScreen.set(id, i + 1);
+  });
+  return db
+    .select({ generation: generations, file: assets.relativePath, documentary: projects.title })
+    .from(generations)
+    .innerJoin(assets, eq(assets.generationId, generations.id))
+    .innerJoin(projects, eq(projects.id, generations.projectId))
+    .orderBy(desc(generations.createdAt))
+    .all()
+    .filter(({ generation: g }) => g.status === "succeeded" && !g.simulated)
+    .map(({ generation: g, file, documentary }) => {
+      const { prompt, durationSeconds } = videoRequestSchema.parse(g.request);
+      return {
+        generationId: g.id,
+        prompt,
+        seconds: durationSeconds,
+        file,
+        documentary,
+        accepted: g.reviewStatus === "approved",
+        rejected: g.reviewStatus === "rejected",
+        scene: onScreen.get(g.id) ?? null,
+      };
+    });
+}
+
+/** Puts a clip made earlier into a scene. Nothing is sent; one not accepted now is accepted. */
+export async function useOwnClip(deps: PlanningDeps, projectId: string, key: string, generationId: string): Promise<void> {
+  const { plan, scene } = findScene(deps, projectId, key);
+  const { data } = scene;
+  const pending = data.ai?.generationId && clipState(deps, data.ai.generationId)?.status;
+  if (pending === "sending" || pending === "stalled" || pending === "needs_review") {
+    throw new Error("This clip is already on its way");
+  }
+  const clip = ownClips(deps, projectId).find((c) => c.generationId === generationId);
+  if (!clip) throw new Error("This clip cannot be used");
+  const seconds =
+    data.seconds ?? (await measure(deps, projectId, key, data.sentences, plan.voice as Voice, undefined, data.spoken));
+  if (!longEnough(clip.seconds, seconds)) {
+    throw new Error(`The footage is ${clip.seconds.toFixed(1)}s, too short for a ${seconds.toFixed(1)}s scene`);
+  }
+  const item = clip.accepted
+    ? deps.llm.db.select().from(media).where(eq(media.generationId, generationId)).get()
+    : await reviewClip(deps.generation, generationId, "approved");
+  if (!item) throw new Error("This clip cannot be used");
+  changeScene(deps, scene.id, {
+    ...data,
+    seconds,
+    searched: true,
+    visual: clipVisual(item),
+    source: "ai",
+    ai: { prompt: clip.prompt, generationId },
+    note: undefined,
   });
 }
 

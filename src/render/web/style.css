@@ -46,20 +46,18 @@ body { font-family: Inter, sans-serif; color: var(--ink); font-variant-numeric: 
 .cover .body { margin-top: 36px; color: #dfe3e8; max-width: 1200px; }
 #stage:not(.dark) .cover .body { color: var(--ink-soft); }
 #stage:not(.dark) .footnotes { color: var(--ink-soft); }
-.credit.beside { right: 120px; bottom: 36px; }
 .footnotes { left: 120px; bottom: 36px; font: 500 22px/1.7 Inter; color: var(--mist); }
 
 /* photo */
 .slide { inset: 0; }
 .year { font: 900 250px/0.9 DocSerif, serif; letter-spacing: -0.02em; }
 .caption { font: 500 34px/1.4 Inter; }
-.credit { font: 500 20px/1.3 Inter; letter-spacing: 0.04em; color: var(--ink-soft); }
-.credit.over { color: rgba(255, 255, 255, 0.78); right: 40px; bottom: 36px; text-align: right; }
 .print { background: #fbf8f1; box-shadow: 0 30px 70px rgba(20, 16, 8, 0.35), 0 3px 10px rgba(20, 16, 8, 0.2); }
 
 /* map */
 .place { font: 700 28px/1 Inter; color: var(--ink); background: var(--paper); padding: 11px 16px 10px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
-.sea { font: italic 600 30px/1 DocSerif, serif; letter-spacing: 0.14em; color: rgba(233, 244, 246, 0.72); white-space: nowrap; }
+/* Black with a yellow outline: a sea's name often runs across pale land. */
+.sea { font: italic 700 32px/1 DocSerif, serif; letter-spacing: 0.14em; color: var(--ink); -webkit-text-stroke: 7px var(--highlight); paint-order: stroke fill; white-space: nowrap; }
 .country { font: 700 26px/1 Inter; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); background: var(--highlight); padding: 9px 10px 8px 14px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
 .route-tag { font: 700 26px/1 Inter; letter-spacing: 0.06em; text-transform: uppercase; padding: 10px 15px; white-space: nowrap; }
 .map-shade { inset: 0; background: linear-gradient(90deg, var(--paper) 0%, var(--paper) 31%, rgba(239, 232, 218, 0.8) 36%, rgba(239, 232, 218, 0) 43%); }
@@ -130,9 +128,7 @@ body { font-family: Inter, sans-serif; color: var(--ink); font-variant-numeric: 
 .spot { border-radius: 50%; }
 .figure-cut { transform-origin: 50% 100%; }
 .figure-cut img { display: block; width: 100%; height: 100%; }
-#stage div.cut-source { font: 500 20px/1.3 Inter; color: var(--ink); background: #fbf8f1; padding: 8px 12px; z-index: 5; }
 .cutting .behind { background: var(--highlight); }
-.cutting .source { font: 500 20px/1.3 Inter; color: var(--ink); background: #fbf8f1; padding: 8px 12px; }
 .halftone .screen { inset: 0; background: radial-gradient(circle, rgba(20, 18, 14, 0.55) 1.2px, transparent 1.7px) 0 0 / 5px 5px; mix-blend-mode: multiply; }
 
 /* the newspaper behind a card */

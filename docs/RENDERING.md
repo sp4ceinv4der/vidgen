@@ -73,7 +73,7 @@ at most 4. Narration, the orchestrator and the final join have their own worker.
 | --- | --- |
 | Disk space | Before each stage and step, the estimated need plus `DOCUMENTARY_MIN_FREE_GB` (default 2) must be free, or the production stops with a message |
 | Memory | Extra parallel workers wait while less than `DOCUMENTARY_MIN_FREE_MEMORY_GB` (default 1) is free; one always continues. Not applied on macOS |
-| Time limits | Animation render: 10 min + 3 s per frame. FFmpeg: scaled to the length it handles. A stuck process is killed and the job retried |
+| Time limits | Animation render: 10 min + 3 s per frame at 1080p; larger pictures get 3 times their pixel ratio (1440p: about 16 s a frame). FFmpeg: scaled to the length it handles. A stuck process is killed and the job retried |
 | Cancellation | `jobs cancel <jobId>` of the production cancels its steps and kills their FFmpeg processes |
 | Reporting | FFmpeg failures report the exit reason and the end of its error output; `produce` prints memory and disk figures |
 

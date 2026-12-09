@@ -234,8 +234,22 @@ export interface ScenesPage {
   } | null;
 }
 
+/** A finished generated clip that can be put into a scene. */
+export interface OwnClip {
+  generationId: string;
+  prompt: string;
+  seconds: number;
+  url: string;
+  documentary: string;
+  /** Whether it already counts as an approved clip of its documentary. */
+  accepted: boolean;
+  rejected: boolean;
+  /** The scene of this documentary that shows it now. */
+  scene: number | null;
+}
+
 export interface ClipEstimate {
-  clips: { key: string; title: string; prompt: string; seconds: number; model: string; micros: number }[];
+  clips: { key: string; title: string; prompt: string; seconds: number; model: string; micros: number; /** The same shot was already asked for. */ repeat: boolean }[];
   totalMicros: number;
 }
 

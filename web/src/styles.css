@@ -137,7 +137,7 @@ progress { width: 100%; accent-color: var(--action); }
 .detail details > form, .detail details > details { margin-top: 10px; }
 .candidates { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
 .candidates li { display: flex; flex-direction: column; gap: 4px; }
-.candidates img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: var(--night); }
+.candidates img, .candidates video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: var(--night); }
 .step { display: flex; flex-direction: column; gap: 4px; }
 .log { max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 .files { margin: 8px 0 0; padding: 0; list-style: none; }

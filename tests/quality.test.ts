@@ -1,4 +1,5 @@
 // The quality report, description, music mix and shared clip style. No FFmpeg needed.
+import { sameShot, shotOf } from "../src/planning/shots.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clipRequest } from "../src/planning/clips.ts";
@@ -83,4 +84,12 @@ test("gives every generated clip the same look", () => {
   const request = clipRequest("A harbour at dawn.", 7.2);
   assert.equal(request.durationSeconds, 8);
   assert.ok(request.prompt.startsWith("A harbour at dawn. ") && request.prompt.includes(production.clipStyle));
+});
+
+test("knows a shot already asked for, whatever style text followed it", () => {
+  const sent = clipRequest("A harbour at dawn.", 5).prompt;
+  assert.equal(shotOf(sent), "A harbour at dawn.");
+  assert.ok(sameShot(sent, "a harbour at dawn"));
+  assert.ok(sameShot("A harbour at dawn. Cinematic editorial documentary footage: natural light.", sent));
+  assert.ok(!sameShot(sent, "A harbour at night"));
 });

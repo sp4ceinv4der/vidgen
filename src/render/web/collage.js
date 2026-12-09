@@ -343,9 +343,6 @@
       box.style.opacity = clamp((t - start) / 0.2);
       box.style.transform = `translateY(${(1 - rise(t)) * 220}px) scale(${1 + 0.06 * clamp((t - start) / duration)})`;
     });
-    const credit = place(el(parent, "cut-source", image.credit), { right: 1920 - right, bottom: 30 });
-    credit.dataset.text = image.credit;
-    drop(credit, start + 0.4, { y: 20 });
     return box;
   }
 
@@ -369,8 +366,6 @@
     T.settle(() => (img.style.filter = `grayscale(1) brightness(${lift(img).toFixed(2)}) contrast(1.15)`));
     tape(box, { left: -48, top: -4 }, -40);
     tape(box, { right: -62, top: -4 }, 36);
-    const credit = place(el(box, "source", image.credit), { left: 24, top: height + 52, maxWidth: width });
-    credit.dataset.text = image.credit;
     drop(box, start, { x: 160, y: 50, tilt });
     return box;
   }

@@ -25,7 +25,6 @@ window.TEMPLATES.photo = (T) => {
         "linear-gradient(35deg, rgba(15,21,30,0.95) 8%, rgba(15,21,30,0.6) 36%, rgba(15,21,30,0) 66%)";
       layer.appendChild(text);
       place(text, { left: 120, bottom: 100, width: 900, color: "var(--paper)" });
-      el(layer, "credit over", slide.image.credit);
     } else {
       paper(layer);
       ornaments(layer);
@@ -35,7 +34,6 @@ window.TEMPLATES.photo = (T) => {
       const land = tween(start, 1);
       on((t) => (mount.style.transform = `translateY(${(1 - land(t)) * 70}px) rotate(${tilt * land(t)}deg)`));
       place(text, { left: 120, top: 280, width: 640 });
-      place(el(layer, "credit", slide.image.credit), { left: 120, bottom: 40, width: 640 });
     }
 
     const dark = full;

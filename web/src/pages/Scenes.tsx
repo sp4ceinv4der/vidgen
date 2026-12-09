@@ -13,7 +13,9 @@ import { useResource } from "../lib/useResource.ts";
 import { DELIVERIES, isPaid, VOICES, type Delivery } from "../lib/voices.ts";
 
 const SIZES = [
+  { label: t("1440p, 30 fps (sharp)"), width: 2560, height: 1440, fps: 30 },
   { label: t("1080p, 30 fps (final)"), width: 1920, height: 1080, fps: 30 },
+  { label: t("4K, 30 fps (very slow)"), width: 3840, height: 2160, fps: 30 },
   { label: t("360p, 15 fps (quick preview)"), width: 640, height: 360, fps: 15 },
 ];
 
@@ -192,7 +194,7 @@ function Suggestions(props: { id: string; scenes: SceneInfo[]; providers: string
   const sendAll = () =>
     run(async () => {
       const estimate = await send<ClipEstimate>("POST", `/projects/${id}/clips/estimate`, { provider });
-      const list = estimate.clips.map((c) => `• ${c.title} (${c.seconds}s, ${money(c.micros)})`).join("\n");
+      const list = estimate.clips.map((c) => `• ${c.title} (${c.seconds}s, ${money(c.micros)})${c.repeat ? `, ${t("repeats an earlier shot")}` : ""}`).join("\n");
       if (!window.confirm(`${t("Send {n} clips to {provider} for {cost}?", { n: estimate.clips.length, provider: provider, cost: money(estimate.totalMicros) })}\n\n${list}`)) return;
       await send("POST", `/projects/${id}/clips/send`, { provider, keys: estimate.clips.map((c) => c.key) });
     });

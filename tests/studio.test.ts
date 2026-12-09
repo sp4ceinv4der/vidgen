@@ -14,7 +14,7 @@ import { planningHandlers, type PlanningDeps } from "../src/planning/engine.ts";
 import { LlmRegistry, type LlmProvider, type LlmRequest } from "../src/providers/llm/types.ts";
 import type { SearchProvider } from "../src/providers/search/types.ts";
 import type { StockProvider } from "../src/providers/stock/types.ts";
-import { API, type ProductionInfo, type ScenesPage, type ScriptPage } from "../src/server/contract.ts";
+import { API, type OwnClip, type ProductionInfo, type ScenesPage, type ScriptPage } from "../src/server/contract.ts";
 import { buildServer } from "../src/server/server.ts";
 import { videoJobHandler, VIDEO_SEND_JOB } from "../src/services/generation.ts";
 import { destroy, testApp } from "./helpers.ts";
@@ -324,6 +324,19 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     const second = await accept("blue");
     assert.notEqual((await scene()).media!.url, shown);
     assert.deepEqual([reviewOf(firstClip), reviewOf(second)], ["rejected", "approved"]);
+    // A clip made earlier can be put back without sending anything, rejected ones included.
+    const own = () => send<OwnClip[]>("GET", `/projects/${id}/clips`);
+    assert.deepEqual((await own()).map((c) => [c.generationId, c.rejected, c.scene]), [[second, false, 1], [firstClip, true, null]]);
+    await send("PUT", `/projects/${id}/scenes/c1-s1/visual`, {});
+    assert.equal((await own())[0]!.scene, null);
+    await verdict("rejected");
+    assert.equal((await own())[0]!.rejected, true, "a rejected clip stays in the list");
+    const sent = app.queue.list().length;
+    await send("POST", `/projects/${id}/scenes/c1-s1/reuse`, { generationId: second });
+    assert.equal((await scene()).source, "ai");
+    assert.equal(app.queue.list().length, sent, "reusing sends nothing");
+    assert.equal(reviewOf(second), "approved");
+
     const [paid] = await send<ProductionInfo[]>("GET", "/production");
     assert.ok(paid!.cost.clipsMicros > 0 && paid!.cost.spentMicros === paid!.cost.clipsMicros, "clips that were paid for are counted");
 

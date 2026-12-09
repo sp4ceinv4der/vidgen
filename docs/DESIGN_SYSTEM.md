@@ -68,8 +68,8 @@ finding), **conclusion** (the answer to the hook, the whole story summed up, one
 
 ## Choosing what is on screen
 
-1. A template drawn by code for anything that has to be exact or readable: charts, maps, timelines,
-   statistics, borders, labels.
+1. A template drawn by code for anything that has to be exact or readable, or that informs more
+   than a picture would: charts, maps, timelines, statistics, borders, labels. Prefer these.
 2. Stock or archival footage and photographs for real places, objects and activity.
 3. A generated clip only where no good footage exists: atmosphere, illustrative scenes, animated
    photographs, visual metaphors.
@@ -79,8 +79,11 @@ geography.
 
 ## Generated clips
 
-- Cinematic editorial documentary look: natural light, restrained camera (slow pan, dolly or zoom),
-  subtle film grain, gentle parallax, realistic environmental movement, consistent grading.
+- A last resort: maps, charts and other drawn graphics come first, then library footage.
+- Realistic editorial documentary look: restrained camera, subtle film grain, consistent grading.
+- Clips must not look alike: vary subject, distance, setting, light and camera movement. The
+  planner and the prompt writer are told which shots already exist, and a repeat is flagged
+  before it is paid for.
 - One main action per clip, no needless movement, no distortion or objects changing form. Timed to
   the narration.
 - Across related clips keep people, clothing, proportions, setting, object positions, light,
@@ -106,7 +109,7 @@ Drawn by `src/render/web/collage.js`, seeded from the scene's parameters. No out
   cuttings on a coloured desk. Text that must be read sits on a torn scrap, never on newsprint.
 - Charts and timelines sit on a clean sheet over the backdrop.
 - Newsprint is set from the documentary's own title, chapter and narration, never invented text.
-- A card may carry a photograph cut from footage the video already shows, with its credit.
+- A card may carry a photograph cut from footage the video already shows.
   Generated pictures are not used this way. See `src/planning/dress.ts`.
 - About every third of those photographs is a cut-out: the subject alone with a yellow edge on a
   coloured disc, made on this computer (`src/media/cutout.ts`, BiRefNet lite, MIT licence). A cut in
@@ -227,7 +230,8 @@ and historical borders when the story is historical.
 ## Images
 
 Local files under `content/images/<topic>/` (JPEG or PNG), each recorded with its source and
-licence in that folder's `SOURCES.md`, and credited on screen. Only use images whose licence
+licence in that folder's `SOURCES.md`, and credited in the video's description, not on screen
+(owner's choice). Only use images whose licence
 allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1) and `zoom`.
 
 ## Templates

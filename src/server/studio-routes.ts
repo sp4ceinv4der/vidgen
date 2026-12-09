@@ -22,7 +22,7 @@ import {
 import type { Finding } from "../production/quality.ts";
 import { documentaryCost } from "../planning/cost.ts";
 import { DELIVERIES, voiceFor } from "../planning/delivery.ts";
-import { askAgain, clipState, estimateClips, replaceWithClip, reviewSceneClip, sendClips, setClipPrompt } from "../planning/clips.ts";
+import { askAgain, clipState, estimateClips, ownClips, replaceWithClip, reviewSceneClip, sendClips, setClipPrompt, useOwnClip } from "../planning/clips.ts";
 import {
   chooseCandidate,
   DEFAULT_VOICE,
@@ -51,6 +51,7 @@ import { getProject, listProjects } from "../services/projects.ts";
 import {
   API,
   type KeyInfo,
+  type OwnClip,
   type ProductionInfo,
   type ProjectFiles,
   type SceneInfo,
@@ -279,6 +280,14 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
   server.post(`${API}/projects/:id/scenes/:key/clip`, async (request) => {
     const { verdict } = z.object({ verdict: z.enum(["approved", "rejected"]) }).parse(request.body);
     await reviewSceneClip(...at(request.params), verdict);
+    return {};
+  });
+
+  server.get(`${API}/projects/:id/clips`, async (request): Promise<OwnClip[]> =>
+    ownClips(planning, project(request.params).id).map(({ file, ...clip }) => ({ ...clip, url: fileUrl(file) })),
+  );
+  server.post(`${API}/projects/:id/scenes/:key/reuse`, async (request) => {
+    await useOwnClip(...at(request.params), z.object({ generationId: z.string().min(1) }).parse(request.body).generationId);
     return {};
   });
 

@@ -23,6 +23,7 @@ import { SYSTEM } from "../scriptwriting/prompts.ts";
 import { splitSentences } from "../scriptwriting/sentences.ts";
 import { callStep, estimateCall, selectModel, type LlmDeps } from "../services/llm.ts";
 import type { GenerationDeps } from "../services/generation.ts";
+import { takenShots } from "./shots.ts";
 import {
   GOOD_SCORE,
   judgePrompt,
@@ -193,7 +194,7 @@ const shownBy = (visual: Visual) =>
 
 /** Footage may be slowed to 0.8x and its last frame held for 2 s (see render/clip.ts). */
 const covers = (seconds: number) => seconds * 1.25 + 2;
-const longEnough = (available: number | undefined, needed: number) => available === undefined || covers(available) >= needed;
+export const longEnough = (available: number | undefined, needed: number) => available === undefined || covers(available) >= needed;
 
 /**
  * What there is to use again: the footage earlier plans of this documentary put on screen, with
@@ -325,6 +326,7 @@ async function planChapter(
       sentences,
       facts: facts.map((f) => `${f.id} [${f.kind}] ${f.statement}`),
       notes: chapter.notes,
+      shots: takenShots(db, plan.projectId, plan.scenes.flatMap((s) => s.data.footage?.aiPrompt || [])),
     }),
     schema: planSchema,
     maxOutputTokens: LIMITS.plan,
@@ -502,10 +504,13 @@ async function fillScene(
     notes.push("The earlier footage for this is too short for the scene.");
   }
 
-  // What other scenes already show is not offered again.
+  // What other scenes of this plan show, or are about to, is not offered again. Footage from
+  // earlier plans competes with the rest: leaving it out would give each new plan only leftovers.
+  const others = plan.scenes.filter((s) => s.id !== row.id);
+  const taken = new Set(others.flatMap((s) => [shownBy(s.data.visual), s.data.footage?.reuse]));
   const used = new Set([
-    ...plan.scenes.flatMap((s) => (s.data.source === "stock" ? [s.data.candidates[0]?.pageUrl] : [])),
-    ...earlier.map((item) => item.media.sourceUrl),
+    ...others.flatMap((s) => (s.data.source === "stock" ? [s.data.candidates[0]?.pageUrl] : [])),
+    ...listMedia(deps.llm.db).flatMap((m) => (taken.has(mediaReference(m)) ? [m.sourceUrl] : [])),
   ]);
   const fresh = (items: StockItem[]) => items.filter((item) => !used.has(item.pageUrl));
 

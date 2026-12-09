@@ -200,7 +200,7 @@ export function listClips(db: Db, projectId: string) {
 
 /**
  * Approving copies the clip into the media library, labelled as generated; until then no video
- * can use it. A rejected clip can never be used.
+ * can use it. A rejected clip is used again only if the owner picks it, which approves it.
  */
 export async function reviewClip(
   deps: { db: Db; dataDir: string },

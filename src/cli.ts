@@ -332,7 +332,7 @@ mediaCommand
   .argument("<file>", "mp4, mov, webm, jpg, png, or mp3, wav, m4a for music")
   .requiredOption("--origin <origin>", "stock, archival or own")
   .requiredOption("--licence <licence>", LICENCES.filter((l) => l !== "ai-generated").join(", "))
-  .requiredOption("--credit <text>", "shown on screen")
+  .requiredOption("--credit <text>", "listed in the video description")
   .requiredOption("--description <text>", "what it shows")
   .option("--source-url <url>", "page it came from (required for stock and archival)")
   .action((file: string, options: MediaInfo) =>

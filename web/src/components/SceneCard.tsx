@@ -1,9 +1,10 @@
 import { t } from "../lib/i18n.ts";
 import { useState } from "react";
-import type { ClipEstimate, SceneInfo } from "../../../src/server/contract.ts";
+import type { ClipEstimate, OwnClip, SceneInfo } from "../../../src/server/contract.ts";
 import { money } from "../lib/format.ts";
 import { send } from "../lib/send.ts";
 import { useAction } from "../lib/useAction.ts";
+import { useResource } from "../lib/useResource.ts";
 
 const SOURCES = { animation: t("Animation"), stock: t("Library footage"), ai: t("AI-generated") };
 
@@ -24,6 +25,7 @@ export function SceneCard(props: {
   const [prompt, setPrompt] = useState<string>();
   const [provider, setProvider] = useState(providers[0] ?? "");
   const [writing, setWriting] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const path = `/projects/${id}/scenes/${scene.key}`;
   const off = busy || locked;
   const { clip, rendered, media } = scene;
@@ -51,7 +53,8 @@ export function SceneCard(props: {
         cost: money(one.micros),
         seconds: one.seconds,
       });
-      if (!window.confirm(`${question}\n\n${one.prompt}`)) return;
+      const again = one.repeat ? `${t("You have already paid for this shot. Use it from your clips, or change the prompt.")}\n\n` : "";
+      if (!window.confirm(`${again}${question}\n\n${one.prompt}`)) return;
       await send("POST", `/projects/${id}/clips/send`, { provider, keys: [scene.key] });
     });
 
@@ -188,6 +191,19 @@ export function SceneCard(props: {
             </fieldset>
           )}
 
+          <details onToggle={(e) => setBrowsing(e.currentTarget.open)}>
+            <summary>{t("Use an AI clip you already have")}</summary>
+            {browsing && (
+              <OwnClips
+                id={id}
+                number={number}
+                seconds={scene.seconds}
+                disabled={off}
+                use={(generationId) => void run(() => send("POST", `${path}/reuse`, { generationId }))}
+              />
+            )}
+          </details>
+
           <details>
             <summary>{t("Change the picture")}</summary>
             <form
@@ -251,5 +267,36 @@ export function SceneCard(props: {
         </div>
       </div>
     </article>
+  );
+}
+
+/** Loaded only when opened: there is one of these on every scene. */
+function OwnClips(props: { id: string; number: number; seconds: number | null; disabled: boolean; use: (generationId: string) => void }) {
+  const { id, number, seconds, disabled, use } = props;
+  const { data, error } = useResource<OwnClip[]>(`/projects/${id}/clips`);
+  if (!data) return <p className={error ? "banner" : "muted"}>{error ?? t("Loading the clips…")}</p>;
+  if (!data.length) return <p className="muted">{t("No finished AI clips yet.")}</p>;
+  // Those not on screen anywhere come first.
+  const clips = [...data].sort((a, b) => Number(a.scene !== null) - Number(b.scene !== null));
+  return (
+    <ul className="candidates">
+      {clips.map((c) => {
+        // The same allowance as the server: slowed to 0.8x and the last frame held for 2 s.
+        const short = seconds !== null && c.seconds * 1.25 + 2 < seconds;
+        return (
+          <li key={c.generationId}>
+            <video src={c.url} controls muted preload="metadata" title={c.prompt} />
+            <small>
+              {c.documentary}, {c.seconds} s{!c.accepted && `, ${c.rejected ? t("rejected") : t("not accepted yet")}`}
+              {c.scene !== null && `, ${t("in scene {n}", { n: c.scene })}`}
+              {short && `, ${t("too short for this scene")}`}
+            </small>
+            <button disabled={disabled || short || c.scene === number} onClick={() => use(c.generationId)}>
+              {t("Use")}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

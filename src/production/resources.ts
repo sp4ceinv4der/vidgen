@@ -93,11 +93,19 @@ export function removeStalePartials(folders: string[], olderThanMs = 60 * 60_000
  * Gives up on a render that takes far longer than it should, so one stuck page cannot hang a
  * production. A page that never returns keeps its browser until the process exits.
  */
-export function withTimeLimit(renderer: SceneRenderer, limitMs = (frames: number) => 600_000 + frames * 3_000): SceneRenderer {
+/**
+ * 10 minutes and 3 s a frame at 1080p. A frame costs more the more pixels it has, and a map redraws
+ * its coastlines in every one, so larger sizes get proportionally longer. At 1440p a 14 s map or
+ * card took over 31 minutes while four renders shared the machine, past even 5 s a frame.
+ */
+export const renderLimitMs = (frames: number, size: { width: number; height: number } = { width: 1920, height: 1080 }) =>
+  600_000 + frames * 3_000 * Math.max(1, (3 * size.width * size.height) / (1920 * 1080));
+
+export function withTimeLimit(renderer: SceneRenderer, limitMs: (frames: number, size: { width: number; height: number }) => number = renderLimitMs): SceneRenderer {
   return {
     fingerprint: (visual) => renderer.fingerprint(visual),
     async render(spec, destination, signal) {
-      const limit = limitMs(spec.frames);
+      const limit = limitMs(spec.frames, spec);
       const timeout = new AbortController();
       let timer: NodeJS.Timeout | undefined;
       const expired = new Promise<never>((_resolve, reject) => {

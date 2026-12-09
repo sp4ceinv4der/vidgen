@@ -73,7 +73,10 @@ export class PixabaySearch implements StockProvider {
 
     const { hits = [] } = await getJson<Videos>(this.fetcher, this.name, url, {}, signal);
     return hits.flatMap((hit) => {
-      const file = [hit.videos.medium, hit.videos.large, hit.videos.small].find((r) => r?.url && r.width >= 1280);
+      // The smallest rendition that fills a 1080p frame; failing that, one that fills 720p.
+      const { medium, large, small } = hit.videos;
+      const file =
+        [medium, large].find((r) => r?.url && r.width >= 1920) ?? [large, medium, small].find((r) => r?.url && r.width >= 1280);
       const any = file ?? hit.videos.large ?? hit.videos.medium;
       if (!any?.url) return [];
       return [
