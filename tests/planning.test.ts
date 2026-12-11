@@ -53,6 +53,7 @@ const proposed = (values: Partial<Plan["scenes"][number]>): Plan["scenes"][numbe
   shows: "A ship",
   queries: ["ship"],
   aiPrompt: "",
+  subject: "",
   year: "",
   caption: "",
   card: "A ship",
@@ -195,4 +196,13 @@ test("shows a repeated text card once, and crops only footage that is close to t
 
   assert.match(framing({ width: 1280, height: 720 }, 1920, 1080, { x: 0.5, y: 0.5 }), /crop=/);
   assert.doesNotMatch(framing({ width: 720, height: 960 }, 1920, 1080, { x: 0.5, y: 0.5 }), /crop=/);
+});
+
+test("footage accepts an animation on top, and its cue must point at a narration sentence", async () => {
+  const { cuesIn, visualSchema } = await import("../src/render/templates.ts");
+  const source = `media/${"a".repeat(64)}.mp4`;
+  const clip = visualSchema.parse({ template: "clip", source, overlay: { template: "stat", figure: "176 TWh", caption: "US data centers, 2023", cue: 1 } });
+  assert.deepEqual(cuesIn(clip), [1]);
+  assert.throws(() => visualSchema.parse({ template: "clip", source, overlay: { template: "kinetic", lines: [{ text: "x" }] } }));
+  assert.throws(() => visualSchema.parse({ template: "clip", source, overlay: { template: "callout", title: "x".repeat(60) } }));
 });

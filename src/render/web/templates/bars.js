@@ -1,7 +1,8 @@
 window.TEMPLATES.bars = (T) => {
-  const { visual, stage, el, place, at, enter, grow, count, header, footnote, colour } = T;
+  const { visual, stage, el, place, at, enter, grow, count, fit, header, footnote, colour } = T;
   T.sheet();
-  header(visual);
+  // The unit sits at 300: a long heading shrinks to end above it instead of running into it.
+  fit(header(visual).querySelector(".h1"), 137, 40);
   const unit = place(el(stage, "label", visual.unit), { left: 120, top: 300, color: "var(--ink-soft)" });
   unit.dataset.text = visual.unit;
   enter(unit, 0.6, { y: 0 });

@@ -53,18 +53,20 @@ export class WikimediaSearch implements StockProvider {
   }
 
   async search(query: string, kind: StockKind, signal?: AbortSignal): Promise<StockItem[]> {
+    // Logos are mostly vector drawings: those are searched too, and used as the PNG Commons draws.
+    const logos = kind === "image" && /\blogo\b/i.test(query);
     const url = new URL("https://commons.wikimedia.org/w/api.php");
     url.search = new URLSearchParams({
       action: "query",
       format: "json",
       generator: "search",
-      gsrsearch: `filetype:${kind === "video" ? "video" : "bitmap"} ${query}`,
+      gsrsearch: `filetype:${kind === "video" ? "video" : logos ? "bitmap|drawing" : "bitmap"} ${query}`,
       gsrnamespace: "6",
       gsrlimit: "15",
       prop: "imageinfo",
       iiprop: "url|mime|size|extmetadata",
       // Commons serves a fixed set of thumbnail widths.
-      iiurlwidth: kind === "video" ? "500" : "1920",
+      iiurlwidth: kind === "video" ? "500" : logos ? "1000" : "1920",
     }).toString();
     const contact = this.contact();
     const agent = `documentary-platform/0.1${contact ? ` (${contact})` : ""}`;
@@ -74,7 +76,7 @@ export class WikimediaSearch implements StockProvider {
       const info = page.imageinfo?.[0];
       const meta = info?.extmetadata ?? {};
       const licence = commonsLicence(meta.LicenseShortName?.value ?? "");
-      const usable = kind === "video" ? /^video\/(webm|mp4)$/ : /^image\/(jpeg|png)$/;
+      const usable = kind === "video" ? /^video\/(webm|mp4)$/ : logos ? /^image\/(jpeg|png|svg\+xml)$/ : /^image\/(jpeg|png)$/;
       if (!info || !licence || !usable.test(info.mime) || !info.thumburl) return [];
       if ((info.duration ?? 0) > LONGEST_SECONDS) return [];
       const author = plain(meta.Artist?.value ?? "").slice(0, 80) || "Unknown author";
@@ -85,7 +87,7 @@ export class WikimediaSearch implements StockProvider {
           kind,
           pageUrl: info.descriptionurl,
           // A scaled copy of a photograph is enough for the frame and far smaller than a scan.
-          fileUrl: kind === "image" && info.width > 1920 ? info.thumburl : info.url,
+          fileUrl: kind === "image" && (info.mime === "image/svg+xml" || info.width > 1920) ? info.thumburl : info.url,
           previewUrl: kind === "image" ? info.thumburl.replace(/\/\d+px-/, "/500px-") : info.thumburl,
           title: plain(meta.ImageDescription?.value ?? "").slice(0, 200) || page.title.replace(/^File:/, ""),
           width: info.width,

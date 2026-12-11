@@ -1,4 +1,5 @@
 // Safeguards for long productions: disk, memory, parallelism and runaway renders.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import os from "node:os";
@@ -101,9 +102,67 @@ export function removeStalePartials(folders: string[], olderThanMs = 60 * 60_000
 export const renderLimitMs = (frames: number, size: { width: number; height: number } = { width: 1920, height: 1080 }) =>
   600_000 + frames * 3_000 * Math.max(1, (3 * size.width * size.height) / (1920 * 1080));
 
+/** A render in progress, for the production page. */
+export interface RenderActivity {
+  sceneId: string;
+  frames: number;
+  startedAt: number;
+  /** Size of the video written so far. */
+  bytes: number;
+  /** When the file last grew; a long silence means the page is stuck. */
+  grewAt: number;
+  /** Expected final size, from earlier renders at this size. */
+  expectedBytes: number;
+}
+
+const activity = new Map<string, RenderActivity>();
+const scene = new AsyncLocalStorage<string>();
+/** Encoded bytes per pixel per frame of the animations rendered so far; 0.005 is measured at 1440p. */
+let bytesPerPixel = 0.005;
+
+/** Renders started inside `work` are shown under this scene. */
+export const trackRender = <T>(sceneId: string, work: () => Promise<T>): Promise<T> => scene.run(sceneId, work);
+export const activeRenders = (): RenderActivity[] => [...activity.values()];
+
+/** Watches the growing video file. The renderer itself is untouched so cached animations stay valid. */
+async function watched(sceneId: string, spec: { frames: number; width: number; height: number }, destination: string, work: () => Promise<void>) {
+  const now = Date.now();
+  const entry: RenderActivity = {
+    sceneId, frames: spec.frames, startedAt: now, bytes: 0, grewAt: now,
+    expectedBytes: spec.frames * spec.width * spec.height * bytesPerPixel,
+  };
+  const key = `${sceneId}:${destination}`;
+  activity.set(key, entry);
+  const poll = setInterval(() => {
+    try {
+      const size = statSync(destination).size;
+      if (size > entry.bytes) Object.assign(entry, { bytes: size, grewAt: Date.now() });
+    } catch {
+      // Not created yet.
+    }
+  }, 2_000);
+  try {
+    await work();
+    const size = statSync(destination).size;
+    bytesPerPixel = 0.5 * bytesPerPixel + 0.5 * (size / (spec.frames * spec.width * spec.height));
+  } finally {
+    clearInterval(poll);
+    activity.delete(key);
+  }
+}
+
 export function withTimeLimit(renderer: SceneRenderer, limitMs: (frames: number, size: { width: number; height: number }) => number = renderLimitMs): SceneRenderer {
+  // A fingerprint re-reads and hashes every picture in the scene, and the production loop asks for
+  // all of them again and again; that kept the process too busy to serve the browser. Media files are
+  // named after their content and template code only changes with a restart, so the answer is stable.
+  const fingerprints = new Map<string, string>();
   return {
-    fingerprint: (visual) => renderer.fingerprint(visual),
+    fingerprint(visual) {
+      const key = JSON.stringify(visual);
+      let print = fingerprints.get(key);
+      if (print === undefined) fingerprints.set(key, (print = renderer.fingerprint(visual)));
+      return print;
+    },
     async render(spec, destination, signal) {
       const limit = limitMs(spec.frames, spec);
       const timeout = new AbortController();
@@ -117,7 +176,9 @@ export function withTimeLimit(renderer: SceneRenderer, limitMs: (frames: number,
       });
       try {
         const both = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
-        await Promise.race([renderer.render(spec, destination, both), expired]);
+        const run = () => Promise.race([renderer.render(spec, destination, both), expired]);
+        const id = scene.getStore();
+        await (id ? watched(id, spec, destination, run) : run());
       } finally {
         clearTimeout(timer);
       }

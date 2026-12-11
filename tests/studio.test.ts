@@ -2,9 +2,11 @@
 // find footage, suggest, send and approve a generated clip, and produce the video. The model,
 // search, footage library and speech are stand-ins; FFmpeg is real.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
+import { assets } from "../src/db/schema.ts";
 import { runTool } from "../src/ffmpeg.ts";
 import { Worker } from "../src/jobs/worker.ts";
 import { factCheckHandlers } from "../src/scriptwriting/factcheck.ts";
@@ -14,7 +16,7 @@ import { planningHandlers, type PlanningDeps } from "../src/planning/engine.ts";
 import { LlmRegistry, type LlmProvider, type LlmRequest } from "../src/providers/llm/types.ts";
 import type { SearchProvider } from "../src/providers/search/types.ts";
 import type { StockProvider } from "../src/providers/stock/types.ts";
-import { API, type OwnClip, type ProductionInfo, type ScenesPage, type ScriptPage } from "../src/server/contract.ts";
+import { API, type EditorInfo, type OwnClip, type PackagingInfo, type ProductionInfo, type ScenesPage, type ScriptPage } from "../src/server/contract.ts";
 import { buildServer } from "../src/server/server.ts";
 import { videoJobHandler, VIDEO_SEND_JOB } from "../src/services/generation.ts";
 import { destroy, testApp } from "./helpers.ts";
@@ -43,12 +45,24 @@ const footage = (show: string, from: number, queries: string[], aiPrompt = "") =
   shows: queries[0] ?? "",
   queries,
   aiPrompt,
+  subject: "",
   year: "",
   caption: "",
   card: "Canals",
 });
 
 function answer(prompt: string): object {
+  if (prompt.includes("A YouTube title and thumbnail combination:")) {
+    return { title: "A changed title", words: "Changed words", number: "", subject: "A changed picture", angle: "Sharper" };
+  }
+  if (prompt.includes("title and thumbnail combinations")) {
+    return {
+      packages: [
+        { title: "The canal story", words: "The lost canal", number: "", subject: "A canal lock at dawn", angle: "Mystery" },
+        { title: "Too long", words: "one", number: "", subject: "x", angle: "" },
+      ],
+    };
+  }
   if (prompt.includes("publish this video on YouTube")) {
     return {
       titles: ["The canal story"],
@@ -270,14 +284,42 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     await send("POST", `/projects/${id}/thumbnail`, { slot: 2, source, words: "Two words", layout: "number", number: "99%" });
     const [redrawn] = await send<ProductionInfo[]>("GET", "/production");
     assert.equal(redrawn!.thumbnails[1]!.settings!.number, "99%");
+
+    // Combinations: a title with thumbnail words; one that cannot fit a thumbnail is dropped.
+    const before = await send<PackagingInfo>("GET", `/projects/${id}/packaging`);
+    assert.deepEqual([before.produced, before.packages, before.pictureMicros], [true, [], 40_000]);
+    await send("POST", `/projects/${id}/packages`, {});
+    const after = await send<PackagingInfo>("GET", `/projects/${id}/packaging`);
+    assert.deepEqual(after.packages.map((x) => x.words), ["The lost canal"]);
+    // The owner edits a title; Claude rewrites only the part asked for.
+    await send("POST", `/projects/${id}/packages/1`, { title: "My own title" });
+    await send("POST", `/projects/${id}/packages/1`, { words: "one" }, 400);
+    await send("POST", `/projects/${id}/packages/1/revise`, { instruction: "make it sharper", part: "subject" });
+    const [revised] = (await send<PackagingInfo>("GET", `/projects/${id}/packaging`)).packages;
+    assert.deepEqual([revised!.title, revised!.words, revised!.subject], ["My own title", "The lost canal", "A changed picture"]);
+    await send("POST", `/projects/${id}/packages/2`, { title: "x" }, 400);
+    // A generated picture waits for its combination; approving it redraws that thumbnail on it.
+    const waitingDir = path.join(dataDir, "projects", id, "assets", "thumbnail-art");
+    mkdirSync(waitingDir, { recursive: true });
+    await runTool("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180", "-frames:v", "1", path.join(waitingDir, "s1-test-1.jpg")]);
+    assert.deepEqual((await send<PackagingInfo>("GET", `/projects/${id}/packaging`)).art.map((x) => [x.name, x.slot]), [["s1-test-1.jpg", 1]]);
+    const approved = await send<{ source: string; slot: number }>("POST", `/projects/${id}/thumbnail-art/approve`, { name: "s1-test-1.jpg" });
+    assert.equal(approved.slot, 1);
+    const [withArt] = await send<ProductionInfo[]>("GET", "/production");
+    assert.equal(withArt!.thumbnails.find((x) => x.slot === 1)!.settings!.source, approved.source);
+    assert.deepEqual((await send<PackagingInfo>("GET", `/projects/${id}/packaging`)).art, []);
+    // Paid pictures need a key; none is set, so nothing is sent.
+    await send("POST", `/projects/${id}/thumbnail-art`, { subject: "A canal lock", count: 2 }, 400);
     const secret = await server.inject({ url: "/files/projects/%2e%2e/secrets.json", headers: { host: "localhost:4310" } });
     assert.notEqual(secret.statusCode, 200);
 
     // Any scene can be given a generated clip instead. It keeps its picture until one is accepted.
     const scene = async () => (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes[0]!;
     const generate = async () => {
-      await send("POST", `/projects/${id}/scenes/c1-s1/replace`, {});
+      const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      await send("POST", `/projects/${id}/scenes/c1-s1/replace`, { instructions: "slow drift, no people", image: { mediaType: "image/png", data: pixel } });
       const asked = await scene();
+      assert.match(asked.clip!.image ?? "", /^\/files\/projects\/.+\/assets\/example-.+\.png$/);
       assert.equal(asked.clip!.status, "suggested");
       assert.equal(asked.clip!.replacement, true);
       assert.match(asked.clip!.prompt, /cargo ship/);
@@ -367,6 +409,49 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     const [rebuilt] = await send<ProductionInfo[]>("GET", "/production");
     assert.equal(rebuilt!.status, "succeeded", rebuilt!.failures.join("; "));
     assert.equal(context.tts.calls, spoken, "sentences that were already recorded are not recorded again");
+
+    // The editor: every scene is there; one is changed, only it is rendered, and the video is
+    // then rebuilt from the clips that were not touched.
+    const editor = () => send<EditorInfo>("GET", `/projects/${id}/editor`);
+    const cutOne = await editor();
+    assert.equal(cutOne.status, "ok");
+    assert.ok(cutOne.videoUrl && cutOne.scenes.length > 2);
+    assert.ok(cutOne.scenes.every((s) => s.state === "ready" && s.clipUrl && s.narrationUrl !== undefined && s.edit === null), "nothing has changed yet");
+    const target = cutOne.scenes[1]!.key;
+    await send("POST", `/projects/${id}/editor/render`, {}, 400);
+    await send("PUT", `/projects/${id}/scenes/${target}/visual`, {
+      visual: { template: "kinetic", kicker: "Edited", lines: [{ text: "A line the owner wrote." }] },
+    });
+    const changed = await editor();
+    assert.deepEqual(changed.scenes.filter((s) => s.edit).map((s) => [s.key, s.edit!.state]), [[target, "changed"]]);
+    assert.equal(changed.videoUrl, cutOne.videoUrl, "the video file is untouched");
+    assert.deepEqual(await send("POST", `/projects/${id}/editor/render`, {}), { queued: 1 });
+    await send("POST", `/projects/${id}/editor/rebuild`, {}, 400);
+    await app.runProduction({ concurrency: 1 });
+    const edited = await editor();
+    const draft = edited.scenes.find((s) => s.key === target)!;
+    assert.equal(draft.edit!.state, "ready");
+    assert.ok(draft.edit!.clipUrl && draft.edit!.clipUrl !== draft.clipUrl);
+    assert.equal(edited.videoUrl, cutOne.videoUrl, "rendering a scene does not rebuild the video");
+    const spokenBefore = context.tts.calls;
+    await send("POST", `/projects/${id}/editor/rebuild`, {});
+    await app.runProduction({ concurrency: 1 });
+    const done = await editor();
+    assert.ok(done.videoUrl && done.videoUrl !== cutOne.videoUrl, "a new video file");
+    assert.ok(done.scenes.every((s) => s.edit === null && s.state === "ready"));
+    assert.equal(done.scenes.find((s) => s.key === target)!.clipUrl, draft.edit!.clipUrl, "the clip rendered earlier is the one used");
+    assert.equal(context.tts.calls, spokenBefore, "nothing is spoken again");
+
+    // A clip no longer matching its template (as after a template changed) still shows the scene
+    // as the video has it, is offered for drawing again, and becomes ready when drawn.
+    const stale = done.scenes[2]!;
+    const staleFile = decodeURIComponent(stale.clipUrl!.replace("/files/", ""));
+    app.db.update(assets).set({ fileHash: "changed" }).where(eq(assets.relativePath, staleFile)).run();
+    const outdated = (await editor()).scenes.find((s) => s.key === stale.key)!;
+    assert.deepEqual([outdated.state, outdated.clipUrl], ["outdated", stale.clipUrl]);
+    assert.deepEqual(await send("POST", `/projects/${id}/editor/render`, {}), { queued: 1 });
+    await app.runProduction({ concurrency: 1 });
+    assert.equal((await editor()).scenes.find((s) => s.key === stale.key)!.state, "ready");
 
     // Swapping a clip that an earlier plan also shows does not throw it away.
     await generate();

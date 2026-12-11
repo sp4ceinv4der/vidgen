@@ -11,6 +11,7 @@ import { frameScore, LAYOUTS, makeThumbnail } from "../production/thumbnail.ts";
 import { imagePath } from "../render/page.ts";
 import { imagesIn } from "../render/templates.ts";
 import { CUTOUT_PREFIX } from "./cutouts.ts";
+import { THUMBNAIL_ART_PREFIX } from "./thumbnail-art.ts";
 import type { Ideas } from "./ideas.ts";
 
 interface Deps {
@@ -34,18 +35,37 @@ export const thumbnailSchema = z.object({
 export type ThumbnailSettings = z.infer<typeof thumbnailSchema>;
 
 /** The written opening, then what production knows to be true of the video, then hashtags. */
-export function kitDescription(ideas: Ideas, produced: string): string {
+export function kitDescription(ideas: Ideas, produced: string, generatedThumbnail = false, thumbnailCredits: string[] = []): string {
   // The produced description opens with the title, which YouTube shows anyway.
   const body = produced.replace(/\r\n/g, "\n").split("\n\n").slice(1).join("\n\n").trim();
-  return [ideas.hook.trim(), body, ideas.hashtags.join(" ")].filter(Boolean).join("\n\n");
+  const disclosure = generatedThumbnail ? "The thumbnail background is an AI-generated illustration." : "";
+  const credits = thumbnailCredits.length ? `Thumbnail photo: ${thumbnailCredits.join("; ")}` : "";
+  return [ideas.hook.trim(), body, disclosure, credits, ideas.hashtags.join(" ")].filter(Boolean).join("\n\n");
+}
+
+/** Whether any saved thumbnail is built on a generated picture, which the description must say. */
+export function usesGeneratedArt(deps: Deps, projectId: string): boolean {
+  const sources = new Set(Object.values(savedSettings(deps, projectId)).map((s) => s.source));
+  return listThumbnails(deps, projectId).length > 0 &&
+    listMedia(deps.db).some((m) => m.origin === "generated" && sources.has(mediaReference(m)));
+}
+
+/** Credits of thumbnail pictures that the video itself does not show, so its description does not list them. */
+export function thumbnailCredits(deps: Deps, projectId: string, script: Script): string[] {
+  const shown = new Set(script.scenes.flatMap((s) => (s.visual.template === "clip" ? [s.visual.source] : imagesIn(s.visual))));
+  const sources = new Set(Object.values(savedSettings(deps, projectId)).map((x) => x.source));
+  return listMedia(deps.db)
+    .filter((m) => sources.has(mediaReference(m)) && !shown.has(mediaReference(m)) && (m.origin === "archival" || m.origin === "stock"))
+    .map((m) => m.credit);
 }
 
 /** Pictures and footage the video shows, so their credits are already in its description,
-    and pictures the owner added. */
+    pictures the owner added, and licensed photographs from the libraries (their credit is added
+    to the description by thumbnailCredits). */
 export function thumbnailPictures(db: Db, script: Script) {
   const shown = new Set(script.scenes.flatMap((s) => (s.visual.template === "clip" ? [s.visual.source] : imagesIn(s.visual))));
   return listMedia(db)
-    .filter((m) => m.kind !== "audio" && !m.description.startsWith(CUTOUT_PREFIX) && (shown.has(mediaReference(m)) || m.origin === "own"))
+    .filter((m) => m.kind !== "audio" && !m.description.startsWith(CUTOUT_PREFIX) && (shown.has(mediaReference(m)) || m.origin === "own" || (m.kind === "image" && (m.origin === "archival" || m.origin === "stock")) || m.description.startsWith(THUMBNAIL_ART_PREFIX)))
     .map((m) => ({ source: mediaReference(m), title: m.description }));
 }
 

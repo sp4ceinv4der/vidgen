@@ -190,12 +190,16 @@ export interface SceneInfo {
   /** This scene in the latest video. */
   rendered: { url: string; animationId: string; review: "needs_review" | "approved" | "rejected" } | null;
   candidates: CandidateInfo[];
+  /** An animation drawn over this scene's footage. */
+  overlay: { template: string; text: string } | null;
   /** What to search the libraries for, unless the owner types something else. */
   query: string;
   clip: {
     prompt: string;
     /** Asked for in place of the picture the scene has now. */
     replacement: boolean;
+    /** The example picture the owner gave; the video starts from it. */
+    image: string | null;
     status: "suggested" | "sending" | "stalled" | "ready" | "approved" | "failed" | "needs_review";
     url: string | null;
     error: string | null;
@@ -266,6 +270,10 @@ export interface ProductionInfo {
   narrated: number;
   rendered: number;
   segments: number;
+  /** Every scene's own progress. */
+  scenes: { id: string; title: string; template: string; narrated: boolean; rendered: boolean; assembled: boolean }[];
+  /** Scenes being drawn right now. */
+  active: { sceneId: string; frames: number; startedAt: number; grewAt: number; fraction: number; remainingSeconds: number | null }[];
   videoUrl: string | null;
   descriptionUrl: string | null;
   /** The quality report of the video. */
@@ -318,6 +326,49 @@ export interface ThumbnailInfo {
     number: string;
     focus: { x: number; y: number };
   } | null;
+}
+
+/** The video editor: the scenes of the video being made, and changes not yet in it. */
+export interface EditorInfo {
+  status: "none" | "ok";
+  error: string | null;
+  planError: string | null;
+  /** The video file is being made, so scenes cannot be changed meanwhile. */
+  building: boolean;
+  output: { width: number; height: number; fps: number } | null;
+  videoUrl: string | null;
+  /** How long a scene's end overlaps the next scene's start in the video. */
+  transitionSeconds: number;
+  scenes: EditorSceneInfo[];
+}
+
+export interface EditorSceneInfo {
+  key: string;
+  chapter: string;
+  title: string;
+  sentences: string[];
+  template: string;
+  seconds: number | null;
+  /** When the narration starts within the clip. */
+  narrationOffset: number | null;
+  narrationUrl: string | null;
+  state: "waiting" | "narrated" | "rendering" | "ready" | "outdated" | "failed";
+  /** The scene's clip in the video. */
+  clipUrl: string | null;
+  error: string | null;
+  /** The owner's change to it, not yet in the video. */
+  edit: { state: "changed" | "queued" | "rendering" | "ready" | "failed"; clipUrl: string | null; error: string | null } | null;
+}
+
+/** Title and thumbnail combinations for YouTube's Test & Compare, and generated backgrounds. */
+export interface PackagingInfo {
+  produced: boolean;
+  packages: { title: string; words: string; number: string; subject: string; angle: string }[];
+  /** Generated pictures waiting for a decision. */
+  art: { name: string; slot: number; url: string }[];
+  /** What one generated picture costs; null without a price. */
+  pictureMicros: number | null;
+  xaiReady: boolean;
 }
 
 export interface PublishingIdeas {

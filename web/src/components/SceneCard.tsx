@@ -1,12 +1,30 @@
 import { t } from "../lib/i18n.ts";
 import { useState } from "react";
-import type { ClipEstimate, OwnClip, SceneInfo } from "../../../src/server/contract.ts";
+import { API, type ClipEstimate, type OwnClip, type SceneInfo } from "../../../src/server/contract.ts";
 import { money } from "../lib/format.ts";
 import { send } from "../lib/send.ts";
 import { useAction } from "../lib/useAction.ts";
 import { useResource } from "../lib/useResource.ts";
+import { OverlayPreview } from "./OverlayPreview.tsx";
 
 const SOURCES = { animation: t("Animation"), stock: t("Library footage"), ai: t("AI-generated") };
+
+const ANIMATIONS: [string, string][] = [
+  ["trace", "Orange outline"],
+  ["highlight", "Yellow highlight"],
+  ["ring", "Red circle"],
+  ["arrow", "Arrow pointer"],
+  ["pulse", "Pulsing marker"],
+  ["callout", "Banner"],
+  ["logo", "Company logo"],
+  ["stat", "Big figure"],
+];
+const CORNERS: [string, string][] = [
+  ["top-left", "Top left"],
+  ["top-right", "Top right"],
+  ["bottom-left", "Bottom left"],
+  ["bottom-right", "Bottom right"],
+];
 
 export function SceneCard(props: {
   id: string;
@@ -25,7 +43,14 @@ export function SceneCard(props: {
   const [prompt, setPrompt] = useState<string>();
   const [provider, setProvider] = useState(providers[0] ?? "");
   const [writing, setWriting] = useState(false);
+  const [animation, setAnimation] = useState("");
+  const [corner, setCorner] = useState("");
   const [browsing, setBrowsing] = useState(false);
+  const [wish, setWish] = useState("");
+  const [example, setExample] = useState<{ name: string; mediaType: string; data: string; preview: string }>();
+  const [dropExample, setDropExample] = useState(false);
+  const [upload, setUpload] = useState<{ file: string; data: string }>();
+  const [uploadName, setUploadName] = useState("");
   const path = `/projects/${id}/scenes/${scene.key}`;
   const off = busy || locked;
   const { clip, rendered, media } = scene;
@@ -33,11 +58,37 @@ export function SceneCard(props: {
   const canReplace = !clip || unsent || clip.status === "approved";
   const canSend = unsent && (clip.replacement || scene.source === "animation");
 
+  function pick(file: File | undefined) {
+    if (!file) return setExample(undefined);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      setExample({ name: file.name, mediaType: file.type, data: url.slice(url.indexOf(",") + 1), preview: url });
+      setDropExample(false);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function pickOverlayPicture(file: File | undefined) {
+    if (!file) return setUpload(undefined);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      setUpload({ file: file.name, data: url.slice(url.indexOf(",") + 1) });
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function replace() {
     setWriting(true);
     await run(async () => {
-      await send("POST", `${path}/replace`);
+      await send("POST", `${path}/replace`, {
+        ...(wish.trim() && { instructions: wish.trim() }),
+        ...(example ? { image: { mediaType: example.mediaType, data: example.data } } : dropExample ? { image: "remove" } : {}),
+      });
       setPrompt(undefined);
+      setExample(undefined);
+      setDropExample(false);
     });
     setWriting(false);
   }
@@ -72,7 +123,9 @@ export function SceneCard(props: {
       </header>
       <div className="scene-body">
         <div className="preview">
-          {rendered ? (
+          {scene.overlay && media?.kind === "video" ? (
+            <OverlayPreview video={media.url} preview={`${API}/projects/${id}/scenes/${scene.key}/overlay-preview?v=${encodeURIComponent(scene.overlay.text)}`} />
+          ) : rendered ? (
             <video src={rendered.url} controls preload="metadata" />
           ) : media?.kind === "video" ? (
             <video src={media.url} controls muted preload="metadata" />
@@ -119,11 +172,89 @@ export function SceneCard(props: {
             </div>
           )}
 
-          {canReplace && (
+          {scene.template === "clip" && (
             <div className="actions">
-              <button disabled={off} onClick={() => void replace()}>
-                {writing ? t("Writing the prompt…") : t("Replace with AI video")}
+              <select aria-label={t("Animation kind")} value={animation} onChange={(e) => setAnimation(e.target.value)}>
+                <option value="">{t("Animation: automatic")}</option>
+                {ANIMATIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{t(label)}</option>
+                ))}
+              </select>
+              <select
+                aria-label={t("Position")}
+                value={corner}
+                onChange={(e) => {
+                  setCorner(e.target.value);
+                  if (scene.overlay && e.target.value) void run(() => send("PUT", `${path}/overlay`, { corner: e.target.value }));
+                }}
+              >
+                <option value="">{t("Position: automatic")}</option>
+                {CORNERS.map(([value, label]) => (
+                  <option key={value} value={value}>{t(label)}</option>
+                ))}
+              </select>
+              <label className="file">
+                {t("Use my own picture")}
+                <input type="file" accept="image/*" onChange={(e) => pickOverlayPicture(e.target.files?.[0])} />
+              </label>
+              {upload && (
+                <input
+                  aria-label={t("Name under the picture")}
+                  placeholder={t("Name under the picture (optional)")}
+                  maxLength={40}
+                  value={uploadName}
+                  onChange={(e) => setUploadName(e.target.value)}
+                />
+              )}
+              <button
+                disabled={off}
+                onClick={() => void run(() => send("POST", `${path}/overlay`, {
+                  ...(upload ? { picture: { data: upload.data, ...(uploadName.trim() && { name: uploadName.trim() }) } } : animation && { kind: animation }),
+                  ...(corner && { corner }),
+                }).then(() => { setUpload(undefined); setUploadName(""); }))}
+              >
+                {busy ? t("Choosing an animation…") : scene.overlay ? (animation ? t("Replace animation") : t("Another animation")) : t("Add animation")}
               </button>
+              {scene.overlay && (
+                <>
+                  <span className="muted">{t("Animation on top: {text}", { text: scene.overlay.text })}</span>
+                  <button disabled={off} onClick={() => void run(() => send("DELETE", `${path}/overlay`))}>
+                    {t("Remove animation")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {canReplace && (
+            <div className="prompt-wishes">
+              <textarea
+                aria-label={t("Instructions for the prompt")}
+                placeholder={t("Instructions for the prompt, for example: slow drift over a server hall at night, blue light, no people")}
+                rows={2}
+                value={wish}
+                onChange={(e) => setWish(e.target.value)}
+              />
+              <div className="actions">
+                <label className="file">
+                  {t("Example image")}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
+                </label>
+                {example && <img className="example" src={example.preview} alt={example.name} />}
+                {!example && clip?.image && !dropExample && (
+                  <>
+                    <img className="example" src={clip.image} alt={t("Example image")} />
+                    <button onClick={() => setDropExample(true)}>{t("Remove example image")}</button>
+                  </>
+                )}
+                {example && <button onClick={() => setExample(undefined)}>{t("Remove example image")}</button>}
+              </div>
+              {(example || (clip?.image && !dropExample)) && <p className="muted">{t("The video starts from the example image, and the prompt describes what happens next.")}</p>}
+              <div className="actions">
+                <button disabled={off} onClick={() => void replace()}>
+                  {writing ? t("Writing the prompt…") : clip ? t("Write a new prompt") : t("Replace with AI video")}
+                </button>
+              </div>
             </div>
           )}
 

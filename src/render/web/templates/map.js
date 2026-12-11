@@ -1,13 +1,24 @@
 window.TEMPLATES.map = (T) => {
-  const { visual, duration, scene, stage, colour, ease, time, clamp, el, drawing, canvas, svg, place, on, tween, at, paper } = T;
+  const { visual, duration, scene, stage, colour: base, ease, time, clamp, el, drawing, canvas, svg, place, on, tween, at, paper } = T;
   const { enter, count, header, footnote, cameraTrack } = T;
   const { land, borders, highlights } = scene.map;
+  // Looks change only the colours of water and land, so the text column and labels stay readable.
+  const LOOKS = {
+    paper: {},
+    dusk: { ocean: "#14243f", land: "#34456a", landLine: "#566b96", coast: "#8fa6d6", graticule: "rgba(170, 190, 230, 0.10)" },
+    blueprint: { ocean: "#0b2f57", land: "#17508c", landLine: "#7fb0e0", coast: "#cfe3f8", graticule: "rgba(207, 227, 248, 0.16)" },
+    ink: { ocean: "#e7e4db", land: "#2b2c31", landLine: "#76767c", coast: "#17181c", graticule: "rgba(23, 24, 28, 0.08)" },
+    coral: { ocean: "#2a7078", land: "#f2dcc6", landLine: "#cba98c", coast: "#b5826a", graticule: "rgba(255, 255, 255, 0.10)" },
+  };
+  const colour = { ...base, ...LOOKS[visual.look || "paper"] };
+  const flat = visual.projection === "flat";
+  const opening = visual.opening || "globe";
   const CENTRE = [1220, 560];
   const RADIUS = 470;
 
   paper();
   const globe = canvas();
-  const projection = d3.geoOrthographic().clipAngle(90).translate(CENTRE).precision(0.2)
+  const projection = (flat ? d3.geoMercator() : d3.geoOrthographic().clipAngle(90)).translate(CENTRE).precision(0.2)
     .clipExtent([[-40, -40], [1960, 1120]]);
   // Longitudes follow on from each other, so a move across the date line takes the short way.
   let previous = visual.camera[0].center[0];
@@ -19,7 +30,12 @@ window.TEMPLATES.map = (T) => {
   );
   // Every map opens on the whole globe, turns to the place and then closes in on it; afterwards it
   // keeps creeping closer. A very short clip has no room for the journey.
-  const journey = duration >= 3.5;
+  const journey = duration >= 3.5 && !visual.from && !flat && opening === "globe";
+  // The other arrivals: a tight start that widens, a wide start that closes in, or no arrival at all.
+  const arrive = tween(0.2, 2.4, ease.inOut);
+  // After another map nearby the camera glides on from where that one ended; the globe is not replayed.
+  const glide = visual.from ? tween(0, 2.2, ease.inOut) : null;
+  const wrap = (a, b) => ((((b - a + 180) % 360) + 360) % 360) - 180;
   const turn = tween(0.25, 2.1, ease.inOut);
   const dive = tween(1.1, 1.9, ease.inOut);
   function viewAt(t) {
@@ -32,6 +48,18 @@ window.TEMPLATES.map = (T) => {
       lat = lat * p + 8 * (1 - p);
       const wide = Math.min(0.8, zoom);
       zoom = wide * Math.pow(zoom / wide, dive(t));
+    }
+    if (!glide && !journey && duration >= 3.5) {
+      const p = arrive(t);
+      if (opening === "pullback") zoom *= 1 + 2.4 * (1 - p);
+      if (opening === "push") zoom /= 1 + 1.6 * (1 - p);
+      if (opening === "drift") lon += (6 / Math.sqrt(zoom)) * (t / duration - 0.5);
+    }
+    if (glide) {
+      const p = glide(t);
+      lon = visual.from.center[0] + wrap(visual.from.center[0], lon) * p;
+      lat = visual.from.center[1] + (lat - visual.from.center[1]) * p;
+      zoom = visual.from.zoom * Math.pow(zoom / visual.from.zoom, p);
     }
     return { center: [lon, lat], zoom };
   }
@@ -52,10 +80,19 @@ window.TEMPLATES.map = (T) => {
 
   /** Screen position, or null when the point is behind the globe or under the text column. */
   function project(point, centre) {
-    if (d3.geoDistance(point, centre) > Math.PI / 2 - 0.02) return null;
+    if (!flat && d3.geoDistance(point, centre) > Math.PI / 2 - 0.02) return null;
     const [x, y] = projection(point);
     return x < textEdge || x > 1900 || y < 20 || y > 1060 ? null : [x, y];
   }
+
+  // Islands under about 300 square kilometres, found once.
+  const tiny = { type: "FeatureCollection", features: land.features.filter((f) => d3.geoArea(f) * 6371 * 6371 < 300) };
+  const TONES = { signal: colour.signal, muted: "#8c9199", water: "#4fa3b8" };
+  // Circles of a given radius, shrunk towards their centre while they grow in. Drawn with the land.
+  const areas = visual.marks.filter((m) => m.kind === "area" && m.radiusKm).map((m) => {
+    const ring = d3.geoCircle().center(m.at).radius(m.radiusKm / 111.195).precision(2)();
+    return { circle: { ...ring, centre: m.at }, tone: m.tone, grow: tween(at(m.cue), 1.2, ease.inOut) };
+  });
 
   // Redrawing coastlines is the expensive part, so it happens only when the view changes.
   let drawn = "";
@@ -66,7 +103,11 @@ window.TEMPLATES.map = (T) => {
     const path = d3.geoPath(projection, globe);
     globe.clearRect(0, 0, 1920, 1080);
     const radius = RADIUS * view.zoom;
-    if (radius < 900) {
+    if (flat) {
+      globe.fillStyle = colour.ocean;
+      globe.fillRect(0, 0, 1920, 1080);
+    }
+    if (radius < 900 && !flat) {
       // A shadow on the page, and a dashed orbit turning round the globe.
       globe.save();
       globe.shadowColor = "rgba(40, 30, 10, 0.45)";
@@ -100,15 +141,36 @@ window.TEMPLATES.map = (T) => {
       globe.stroke();
     };
     fill({ type: "Sphere" }, colour.ocean);
-    stroke(graticule, "rgba(255, 255, 255, 0.08)", 1);
+    stroke(graticule, colour.graticule || "rgba(255, 255, 255, 0.08)", 1);
     fill(land, colour.land);
+    // Atolls and small islands are specks at this scale; a halo keeps them in the picture.
+    if (tiny.features.length) {
+      globe.save();
+      globe.lineJoin = "round";
+      stroke(tiny, colour.islandHalo || colour.coast || "#6f8f93", Math.min(9, 3 + view.zoom / 12));
+      fill(tiny, colour.land);
+      globe.restore();
+    }
     highlights.forEach((country, i) => {
       globe.globalAlpha = shades[i];
       fill(country, colour.highlight);
       globe.globalAlpha = 1;
     });
     stroke(borders, colour.landLine, 1);
-    stroke(land, "#6f8f93", 1.2);
+    stroke(land, colour.coast || "#6f8f93", 1.2);
+    areas.forEach(({ circle, tone, grow }) => {
+      const p = grow(t);
+      if (p <= 0) return;
+      globe.beginPath();
+      path({ ...circle, coordinates: circle.coordinates.map((ring) => ring.map(([x, y]) => [circle.centre[0] + (x - circle.centre[0]) * p, circle.centre[1] + (y - circle.centre[1]) * p])) });
+      globe.fillStyle = TONES[tone] + "55";
+      globe.fill();
+      globe.strokeStyle = TONES[tone];
+      globe.lineWidth = 4;
+      globe.setLineDash([14, 10]);
+      globe.stroke();
+      globe.setLineDash([]);
+    });
     highlights.forEach((country, i) => {
       if (shades[i] > 0) stroke(country, colour.ink, 2.5 * shades[i]);
     });
@@ -224,6 +286,67 @@ window.TEMPLATES.map = (T) => {
     };
   });
 
+  const marks = visual.marks.filter((m) => m.kind !== "area").map((m) => {
+    const tone = TONES[m.tone];
+    const appear = tween(at(m.cue), time.quick);
+    const chip = (text, size) => {
+      const box = el(labels, "route-tag", text);
+      box.dataset.text = text;
+      Object.assign(box.style, { background: m.tone === "muted" ? colour.paper : tone, color: m.tone === "muted" ? colour.ink : "#fff", ...(size && { fontSize: `${size}px` }) });
+      return box;
+    };
+    if (m.kind === "pulse") {
+      const rings = [0, 1, 2].map(() => svg(overlay, "circle", { fill: "none", stroke: tone, "stroke-width": 6 }));
+      return (t, centre) => {
+        const point = project(m.at, centre);
+        rings.forEach((ring, i) => {
+          const beat = (((t - at(m.cue)) / 2.4 + i / 3) % 1 + 1) % 1;
+          const p = point ? appear(t) : 0;
+          ring.style.opacity = p * (1 - beat);
+          if (!point) return;
+          ring.setAttribute("cx", point[0]);
+          ring.setAttribute("cy", point[1]);
+          ring.setAttribute("r", 12 + 120 * beat);
+        });
+      };
+    }
+    if (m.kind === "badge") {
+      const dot = svg(overlay, "circle", { fill: tone, stroke: "#fff", "stroke-width": 4 });
+      const box = chip(m.label || "", 40);
+      return (t, centre) => {
+        const point = project(m.at, centre);
+        const p = point ? appear(t) : 0;
+        box.style.opacity = p;
+        dot.setAttribute("r", 9 * p);
+        if (!point) return;
+        dot.setAttribute("cx", point[0]);
+        dot.setAttribute("cy", point[1]);
+        place(box, { left: keep(point[0] - box.offsetWidth / 2, box.offsetWidth), top: point[1] - box.offsetHeight - 22 + (1 - p) * 12 });
+      };
+    }
+    // measure: a line between two points, with its length written on it.
+    const line = svg(overlay, "line", { stroke: tone, "stroke-width": 7, "stroke-linecap": "round" });
+    const ends = [0, 1].map(() => svg(overlay, "circle", { fill: tone, stroke: "#fff", "stroke-width": 3 }));
+    const box = chip(m.label || "", 30);
+    const draw = tween(at(m.cue), 1.2, ease.inOut);
+    return (t, centre) => {
+      const a = project(m.at, centre);
+      const b = m.to && project(m.to, centre);
+      const p = a && b ? draw(t) : 0;
+      box.style.opacity = p > 0.9 ? 1 : 0;
+      line.style.opacity = p > 0 ? 1 : 0;
+      ends.forEach((end) => (end.style.opacity = p > 0 ? 1 : 0));
+      if (!a || !b) return;
+      const x2 = a[0] + (b[0] - a[0]) * p;
+      const y2 = a[1] + (b[1] - a[1]) * p;
+      line.setAttribute("x1", a[0]); line.setAttribute("y1", a[1]); line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+      [[a, 1], [[x2, y2], p]].forEach(([point, scale], i) => {
+        ends[i].setAttribute("cx", point[0]); ends[i].setAttribute("cy", point[1]); ends[i].setAttribute("r", 9 * scale);
+      });
+      place(box, { left: keep((a[0] + b[0]) / 2 - box.offsetWidth / 2, box.offsetWidth), top: (a[1] + b[1]) / 2 - box.offsetHeight - 16 });
+    };
+  });
+
   let blockage = () => {};
   if (visual.blockage) {
     const { at: position, bearing, cue } = visual.blockage;
@@ -289,25 +412,43 @@ window.TEMPLATES.map = (T) => {
 
   footnote(visual.source);
 
-  /** Moves a label down past the ones already placed, so none covers another or a marked spot. */
+  /**
+   * Moves labels so none covers another or a marked spot. Place names come first, then route tags,
+   * countries and seas. Each label tries nearby positions above, below and beside where it wanted
+   * to be and takes the first that is free; when none is, the one that covers the least.
+   */
   const named = [...labels.children];
+  const rank = (label) => ["place", "route-tag", "country", "sea"].findIndex((name) => label.classList.contains(name));
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   function untangle(centre) {
     const taken = visual.places.flatMap((spot) => {
       const point = project(spot.at, centre);
       return point ? [{ x: point[0] - 16, y: point[1] - 16, w: 32, h: 32 }] : [];
     });
-    // Place labels first: they belong beside their dots.
-    for (const label of [...named].sort((a, b) => b.classList.contains("place") - a.classList.contains("place"))) {
+    for (const label of [...named].sort((a, b) => rank(a) - rank(b))) {
       if (Number(label.style.opacity) === 0) continue;
-      const box = { x: parseFloat(label.style.left), y: parseFloat(label.style.top), w: label.offsetWidth, h: label.offsetHeight };
-      for (let tries = 0; tries < 8; tries++) {
-        const hit = taken.find((o) => box.x < o.x + o.w && o.x < box.x + box.w && box.y < o.y + o.h && o.y < box.y + box.h);
-        if (!hit) break;
-        // Away from what it hit, towards its own side.
-        box.y = box.y + box.h / 2 < hit.y + hit.h / 2 ? hit.y - box.h - 4 : hit.y + hit.h + 4;
+      const w = label.offsetWidth;
+      const h = label.offsetHeight;
+      const x0 = parseFloat(label.style.left);
+      const y0 = parseFloat(label.style.top);
+      const margin = 6;
+      let best = null;
+      // Nearest candidates first: a row up or down is a smaller move than a sideways one.
+      const moves = [];
+      for (const dx of [0, 0.6, -0.6, 1.2, -1.2]) for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4]) moves.push({ dx, step, far: Math.abs(step) + Math.abs(dx) * 2 });
+      for (const { dx, step, far } of moves.sort((a, b) => a.far - b.far)) {
+        const x = keep(x0 + dx * w, w);
+        const y = y0 + step * (h + margin);
+        if (y < 0 || y + h > 1080) continue;
+        const box = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
+        const cost = taken.reduce((sum, other) => sum + overlap(box, other), 0);
+        if (!best || cost < best.cost) best = { x, y, cost };
+        if (cost === 0) break;
       }
-      label.style.top = `${box.y}px`;
-      taken.push(box);
+      best ??= { x: x0, y: y0 };
+      label.style.left = `${best.x}px`;
+      label.style.top = `${best.y}px`;
+      taken.push({ x: best.x, y: best.y, w, h });
     }
   }
 
@@ -316,14 +457,15 @@ window.TEMPLATES.map = (T) => {
     const view = viewAt(t);
     const [lon, lat] = view.center;
     const radius = RADIUS * view.zoom;
-    projection.rotate([-lon, -lat]).scale(radius);
+    if (flat) projection.rotate([-lon, 0]).center([0, lat]).scale(radius);
+    else projection.rotate([-lon, -lat]).scale(radius);
     const close = clamp((radius - 900) / 600);
     textEdge = close > 0.5 ? 860 : 640;
     column.style.transform = `translateX(${(close - 1) * 900}px)`;
     column.style.visibility = close > 0 ? "visible" : "hidden";
     fade.style.opacity = 1 - close;
     drawGlobe(view, shades.map((s) => Math.round(s(t) * 100) / 100), t);
-    for (const update of [...routes, ...seas, ...countryLabels, ...places]) update(t, view.center);
+    for (const update of [...routes, ...seas, ...countryLabels, ...places, ...marks]) update(t, view.center);
     untangle(view.center);
     blockage(t, view.center);
   });

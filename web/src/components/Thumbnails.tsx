@@ -53,19 +53,21 @@ export function Thumbnails({ production: p, reload }: { production: ProductionIn
   );
 }
 
-function Editor(props: {
+export function Editor(props: {
   production: ProductionInfo;
   slot: number;
   current: ThumbnailInfo | undefined;
   busy: boolean;
   run: (change: () => Promise<unknown>) => Promise<void>;
+  /** Wording to start from when nothing has been drawn yet. */
+  start?: { words: string; number: string };
 }) {
-  const { production: p, slot, current, busy, run } = props;
+  const { production: p, slot, current, busy, run, start } = props;
   const drawn = current?.settings;
-  const [source, setSource] = useState(drawn?.source ?? p.pictures[0]!.source);
-  const [words, setWords] = useState(drawn?.words ?? "");
-  const [layout, setLayout] = useState(drawn?.layout ?? "words");
-  const [number, setNumber] = useState(drawn?.number ?? "");
+  const [source, setSource] = useState(drawn?.source ?? (p.pictures.find((x) => x.title.startsWith("Thumbnail art: ")) ?? p.pictures[0]!).source);
+  const [words, setWords] = useState(drawn?.words ?? start?.words ?? "");
+  const [layout, setLayout] = useState(drawn?.layout ?? (start?.number ? "number" : "words"));
+  const [number, setNumber] = useState(drawn?.number ?? start?.number ?? "");
   const [focus, setFocus] = useState(drawn?.focus ?? { x: 0.68, y: 0.38 });
 
   const draw = (at = focus) =>

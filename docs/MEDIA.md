@@ -103,9 +103,48 @@ npm run cli -- clips reject <id> --note "why"
   becomes `needs_review`, keeps its money held and is not resent: check the xAI console.
 - After 30 minutes without a result the job stops; `jobs retry <jobId>` asks again.
 
+## Generated thumbnail backgrounds (xAI Grok Imagine)
+
+Model `grok-imagine-image-2.0`, 16:9, 1k; price in `config/pricing.json` (taken from the model's
+documentation page, not the pricing page: recheck it).
+
+```sh
+npm run cli -- thumbnail-art generate <projectId> "a canal lock at dawn" --count 3            # cost only
+npm run cli -- thumbnail-art generate <projectId> "a canal lock at dawn" --count 3 --confirm  # pays
+npm run cli -- thumbnail-art list <projectId>
+npm run cli -- thumbnail-art approve <projectId> <name> --subject "A canal lock"
+npm run cli -- thumbnail-art reject <projectId> <name>
+```
+
+- Paid and named explicitly; the cost is reserved first, only returned pictures are charged, and an
+  uncertain outcome becomes `needs_review` and is not resent.
+- A picture enters the media library (origin `generated`, licence `ai-generated`) only when
+  approved, and is then offered as thumbnail material. No label is drawn on the thumbnail; the
+  publishing kit's description adds a disclosure line when a saved thumbnail uses one.
+- The same steps are on the documentary's "3. Thumbnails and titles" tab, beside Claude-written title and thumbnail combinations. Not done: no real call to xAI yet (tests use a stand-in).
+
 ## Not done
 
 - No call to the real xAI service has been made yet; tests use a stand-in.
 - No real Pexels, Pixabay or Library of Congress search has been made; NASA was tried once. Tests
   use stand-in answers. The Library's reader follows its documentation, not a live reply.
 - No benchmark. Footage always starts at its first second and is cropped about its centre.
+
+## Company logos in animations
+
+"Company logo" in a scene's animation menu shows the company the narration names on a card with a
+hand-drawn frame. The frame takes the logo's own main colour, and is orange when the logo is
+black, white or grey. The logo is searched on Wikimedia Commons ("<company> logo"; only public
+domain, CC0 and CC BY files, taken from the file name that says it is that company's logo) and
+enters the media library with its licence and credit, which go into the video's description. Many
+current logos are not free; none is found then, and you can add your own file with
+`media add --origin own --licence own`. A logo is a trademark: it is shown to name the company the
+narration is about, and implies no endorsement.
+
+## People and companies in planned scenes
+
+The scene planner may choose `portrait` (a real person, with an emotion drawn on the photograph) or
+`brand` (a company's logo, framed in the logo's colour) and names the person or company. The picture
+is then looked up in Wikimedia Commons (`src/media/people.ts`, `src/media/logos.ts`): only a file
+named for the subject and under a known licence is used, and it enters the library like any other
+picture. If none is found the scene is a text card with a note, never a different face.

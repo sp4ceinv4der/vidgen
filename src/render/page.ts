@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { ffmpegPath } from "../ffmpeg.ts";
 import { resolveDataDir, ROOT_DIR } from "../paths.ts";
-import { mapData, mapSources } from "./map.ts";
+import { landRings, landSource, mapData, mapSources } from "./map.ts";
 import { imagesIn, type Visual } from "./templates.ts";
 
 const require = createRequire(import.meta.url);
@@ -78,20 +78,24 @@ export interface SceneRenderSpec {
 export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): string {
   const { visual } = spec;
   const isMap = visual.template === "map";
+  const isEarth = visual.template === "globe" || visual.template === "network";
   const data = {
     visual,
     cues: spec.cues,
     duration: spec.frames / spec.fps,
     images: Object.fromEntries(imagesIn(visual).map((file) => [file, dataUrl(file, dataDir)])),
     map: isMap ? mapData(visual) : undefined,
+    land: isEarth ? landRings() : undefined,
   };
   // "<" is escaped so text in a script file cannot close the script element.
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
   const scripts = [
-    ...(isMap ? [...D3.map((file) => readFileSync(file, "utf8")), asset("geo.js")] : []),
+    ...(isMap || isEarth ? D3.map((file) => readFileSync(file, "utf8")) : []),
+    ...(isMap ? [asset("geo.js")] : []),
     asset("design.js"),
     asset("runtime.js"),
     asset("collage.js"),
+    ...(isEarth ? [asset("earth.js")] : []),
     asset(`templates/${visual.template}.js`),
   ];
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -116,6 +120,10 @@ export function templateFingerprint(visual: Visual, dataDir = resolveDataDir()):
     .update(source("./renderer.ts"));
   for (const [, name, weight, style] of FONTS) hash.update(readFileSync(fontFile(name, weight, style)));
   for (const file of imagesIn(visual)) hash.update(file).update(imageBytes(file, dataDir));
+  if (visual.template === "globe" || visual.template === "network") {
+    hash.update(asset("earth.js")).update(landSource());
+    for (const file of D3) hash.update(readFileSync(file));
+  }
   if (visual.template === "map") {
     for (const input of [...mapSources(visual.detail), ...D3.map((file) => readFileSync(file))]) hash.update(input);
   }

@@ -1,7 +1,33 @@
+# Dependencies, builds and tool caches
 node_modules/
+web/dist/
+*.tsbuildinfo
+.vite/
+coverage/
+tmp/
+
+# Databases outside the data directory (backups, copies)
+*.sqlite
+*.sqlite-*
+*.db
+
+# Data directories: projects, database, media library, renders, model cache and secrets.json.
+# Move them between machines by copying the folder, never through git.
 documentary-data/
+documentary-data-*/
+
+# Secrets
 .env
+.env.*
+secrets.json
+
+# Personal tool files and editor state
+*.skill
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# System files and logs
 .DS_Store
 Thumbs.db
 *.log
-web/dist/

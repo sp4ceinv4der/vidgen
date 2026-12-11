@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { t } from "../lib/i18n.ts";
 import type { ProductionInfo } from "../../../src/server/contract.ts";
 import { costText } from "../components/CostSummary.tsx";
@@ -12,6 +13,12 @@ import { useResource } from "../lib/useResource.ts";
 export function Production() {
   const { data, error, reload } = useResource<ProductionInfo[]>("/production");
   const { busy, failure, run } = useAction(reload);
+  const running = data?.some((p) => p.status === "queued" || p.status === "running");
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(reload, 3000);
+    return () => clearInterval(timer);
+  }, [running, reload]);
 
   return (
     <>
@@ -53,6 +60,50 @@ export function Production() {
                 <progress value={done} max={p.total} />
               </label>
             ))}
+            {p.active.map((r) => {
+              const quiet = Math.round((Date.now() - r.grewAt) / 1000);
+              const stuck = quiet > 120;
+              return (
+                <label key={r.sceneId} className="step">
+                  <span>
+                    {t("Scene {id}: {percent}%", { id: r.sceneId, percent: Math.round(r.fraction * 100) })}
+                    {r.remainingSeconds !== null && `, ${t("about {min} min left", { min: Math.max(1, Math.round(r.remainingSeconds / 60)) })}`}
+                    {`, ${t("running for {min} min", { min: Math.round((Date.now() - r.startedAt) / 60000) })}`}
+                    {stuck && ` — ${t("no progress for {min} min, probably stuck: restart the app and resume", { min: Math.round(quiet / 60) })}`}
+                  </span>
+                  <progress value={r.fraction} max={1} className={stuck ? "stuck" : undefined} />
+                </label>
+              );
+            })}
+            {p.scenes.length > 0 && (
+              <details className="scene-progress" open={active}>
+                <summary>{t("Progress by scene")}</summary>
+                <ul>
+                  {p.scenes.map((s, i) => {
+                    const drawing = p.active.find((r) => r.sceneId === s.id);
+                    // Narration, drawing and assembly each count for a third.
+                    const value = ((s.narrated ? 1 : 0) + (s.rendered ? 1 : (drawing?.fraction ?? 0)) + (s.assembled ? 1 : 0)) / 3;
+                    const state = s.assembled
+                      ? t("Done")
+                      : drawing
+                        ? t("Drawing {percent}%", { percent: Math.round(drawing.fraction * 100) })
+                        : s.rendered
+                          ? t("Drawn, waiting for assembly")
+                          : s.narrated
+                            ? t("Narrated, waiting to be drawn")
+                            : t("Waiting for narration");
+                    return (
+                      <li key={s.id}>
+                        <span className="muted">{i + 1}</span>
+                        <span className="name" title={s.title}>{s.title}</span>
+                        <progress value={value} max={1} aria-label={s.title} />
+                        <span className="muted">{state}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            )}
             {p.failures.map((message) => (
               <p key={message} className="banner" role="alert">
                 {message}

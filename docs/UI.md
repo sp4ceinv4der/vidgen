@@ -57,6 +57,27 @@ two the script writer's model places pause and emphasis tags while scenes are pl
 are never changed and tags never reach the subtitles. Each spoken line is budgeted before it is
 sent and kept in `cache/speech`, so it is paid for once. The price is in `config/pricing.json`.
 
+## Editor (tab 4 of a documentary)
+
+Scene by scene, over the video that is being or was made (the script of the latest production).
+
+- A scene appears in the horizontal timeline when its narration exists and turns ready when its
+  animation is drawn; click it to watch it with its narration. "Play all" runs on from there.
+- Changes are made with the Scenes tools under the player (animation parameters, other footage,
+  AI clips) and change the plan. The editor compares the plan with the video and marks the scenes
+  that differ (credits, labels and whether a photograph is cut out do not count).
+- "Draw changed scenes" renders only those scenes' animations (`POST /projects/:id/editor/render`).
+  It queues scene render jobs and nothing else: no chunk, no video file, no narration. The
+  change can be watched beside the version in the video.
+- "Make the video file again" (`/editor/rebuild`) runs a normal production, which reuses every
+  animation, narration and chunk that did not change. Only the changed scenes' chunks and the
+  next ones are encoded, then the chunks are joined and the sound encoded once for the whole video.
+- Narration is shown but cannot be edited here: a changed narration would no longer be the
+  script that was approved and fact-checked.
+- Scenes are locked while the video file is being produced.
+- The first request after the server starts takes a few seconds (every clip file is checked);
+  later ones take about a tenth of a second.
+
 ## Language
 
 The switch in the sidebar changes the interface between English and Ukrainian (kept in the

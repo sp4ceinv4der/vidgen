@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { ZodError } from "zod";
-import { ROOT_DIR } from "../paths.ts";
+import { eq, inArray } from "drizzle-orm";
+import { aiCalls, assets, generations, jobs, media, projects } from "../db/schema.ts";
+import { projectRelativePath, ROOT_DIR, toAbsolute } from "../paths.ts";
 import { API } from "./contract.ts";
 import { jobUpdatesAfter, lastEventId, projectSummaries } from "./queries.ts";
 import { settingsRoutes } from "./settings-routes.ts";
@@ -61,6 +63,36 @@ export function buildServer(options: {
   }
 
   server.get(`${API}/projects`, async () => projectSummaries(db));
+
+  // Removes a documentary and its files. Animations in the shared library and library footage stay.
+  // Model calls are kept for the spending record, detached from the project. Paid clips are deleted
+  // with it, which takes them out of the spending history, so that needs `?force=1`.
+  server.delete(`${API}/projects/:id`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const force = (request.query as { force?: string }).force === "1";
+    if (!db.select().from(projects).where(eq(projects.id, id)).get()) return reply.code(404).send({ message: "Unknown documentary" });
+    const busy = db.select().from(jobs).where(inArray(jobs.status, ["queued", "running"])).all();
+    if (busy.some((job) => (job.payload as { projectId?: string } | null)?.projectId === id)) {
+      return reply.code(409).send({ message: "Work on this documentary is still running. Cancel it first." });
+    }
+    const clips = db.select().from(generations).where(eq(generations.projectId, id)).all();
+    const paid = clips.filter((c) => !c.simulated).reduce((sum, c) => sum + (c.actualMicros ?? c.reservedMicros), 0);
+    if (paid > 0 && !force) {
+      return reply.code(409).send({
+        message: `Generated clips worth about $${(paid / 1_000_000).toFixed(2)} were paid for. Removing the documentary takes them out of the spending history. Remove anyway?`,
+      });
+    }
+    db.transaction(() => {
+      const ids = clips.map((c) => c.id);
+      db.update(aiCalls).set({ projectId: null }).where(eq(aiCalls.projectId, id)).run();
+      if (ids.length) db.update(media).set({ generationId: null }).where(inArray(media.generationId, ids)).run();
+      db.delete(assets).where(eq(assets.projectId, id)).run();
+      db.delete(generations).where(eq(generations.projectId, id)).run();
+      db.delete(projects).where(eq(projects.id, id)).run();
+    });
+    rmSync(toAbsolute(dataDir, projectRelativePath(id)), { recursive: true, force: true });
+    return { removed: id };
+  });
 
   server.get(`${API}/events`, (request, reply) => {
     // A reconnecting browser says where it stopped; a new one starts from now.

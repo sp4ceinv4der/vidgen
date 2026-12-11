@@ -3,8 +3,10 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { useConnection } from "./lib/live.ts";
 import { useRoute } from "./lib/route.ts";
 import { Documentaries } from "./pages/Documentaries.tsx";
+import { Editor } from "./pages/Editor.tsx";
 import { Files } from "./pages/Files.tsx";
 import { NotFound } from "./pages/NotFound.tsx";
+import { Packaging } from "./pages/Packaging.tsx";
 import { Production } from "./pages/Production.tsx";
 import { Scenes } from "./pages/Scenes.tsx";
 import { Script } from "./pages/Script.tsx";
@@ -29,8 +31,10 @@ export function App() {
 }
 
 function page(route: string) {
-  const [, project, tab] = /^\/project\/([\w-]+)(\/scenes)?$/.exec(route) ?? [];
+  const [, project, tab] = /^\/project\/([\w-]+)(\/scenes|\/thumbnails|\/editor)?$/.exec(route) ?? [];
   if (project) {
+    if (tab === "/thumbnails") return <Packaging key={project} id={project} />;
+    if (tab === "/editor") return <Editor key={project} id={project} />;
     return tab ? <Scenes key={project} id={project} /> : <Script key={project} id={project} />;
   }
   switch (route) {

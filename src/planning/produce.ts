@@ -10,7 +10,7 @@ import { listMedia } from "../media/library.ts";
 import type { Fact } from "../scriptwriting/model.ts";
 import { getProject } from "../services/projects.ts";
 import { addCutouts } from "./cutouts.ts";
-import { dress } from "./dress.ts";
+import { dress, linkMaps, varyMaps } from "./dress.ts";
 import { latestPlan, type PlanningDeps } from "./engine.ts";
 import type { SceneData } from "./model.ts";
 
@@ -49,14 +49,14 @@ export function joinRepeats<T extends { data: SceneData }>(scenes: T[]): T[] {
 }
 
 /** The card the video ends on, held in silence (and over the music) for a few seconds. */
-const closing = (title: string, chapter: string) => ({
+const closing = (title: string, chapter: string, listed: boolean) => ({
   id: "closing",
   title: "Closing card",
   chapter,
   narration: [],
   leadSeconds: 5,
   transition: "dip" as const,
-  visual: { template: "outro" as const, kicker: "The end", title, note: "Sources are listed in the description" },
+  visual: { template: "outro" as const, kicker: "The end", title, ...(listed && { note: "Sources are listed in the description" }) },
 });
 
 /** Only the latest version, approved, with scenes planned from it, can be produced. */
@@ -79,11 +79,13 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
     .filter((s) => cited.has(s.ref))
     .map((s) => ({ title: `${s.publisher}: ${s.title}`, url: s.url, accessedOn: new Date(s.retrievedAt).toISOString().slice(0, 10) }));
 
-  const unverified = checkResults(deps, projectId, version.id).flatMap((issues, i) =>
+  // A script that was written or imported without research has no sources to list: say so, so it
+  // is read before publishing, rather than refusing to produce it.
+  const unverified = [...(sources.length === 0 ? ["No sources were retrieved for this script: check its facts before publishing."] : []), ...checkResults(deps, projectId, version.id).flatMap((issues, i) =>
     issues === null
       ? [`${chapters[i]!.title}: not fact-checked.`]
       : issues.map((x) => `${chapters[i]!.title}: "${x.sentence}" (${x.verdict.replace("_", " ")}) ${x.explanation}`),
-  );
+  )];
 
   const scenes = joinRepeats(plan.scenes);
   return scriptSchema.parse({
@@ -95,7 +97,7 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
     voice: plan.voice,
     sources,
     unverified,
-    scenes: dress([...scenes.map((scene, i) => ({
+    scenes: varyMaps(linkMaps(dress([...scenes.map((scene, i) => ({
       id: scene.key,
       title: scene.data.title,
       chapter: scene.data.chapter,
@@ -103,21 +105,30 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
       tags: scene.data.footage && scene.data.source === "animation" ? [STAND_IN_TAG] : [],
       narration: scene.data.sentences,
       spoken: scene.data.spoken,
-      visual: scene.data.visual,
+      visual: scene.data.overlay && scene.data.visual.template === "clip" ? { ...scene.data.visual, overlay: scene.data.overlay } : scene.data.visual,
       transition: scene.data.transition,
       ...(i === 0 && { leadSeconds: 2 }),
-    })), closing(version.title, scenes.at(-1)!.data.chapter)], version.title, listMedia(db)),
+    })), closing(version.title, scenes.at(-1)!.data.chapter, sources.length > 0)], version.title, listMedia(db)))),
   });
 }
+
+/** What is being prepared before a video is queued, for the page to show. */
+const preparing = new Map<string, { done: number; total: number }>();
+export const preparation = (projectId: string) => preparing.get(projectId);
 
 export async function produce(deps: PlanningDeps, projectId: string, output: OutputSettings, music?: string) {
   const { db } = deps.llm;
   const busy = () => deps.production.queue.pending(PRODUCTION_TYPES, projectId) > 0;
   if (busy()) throw new Error("This documentary is already being produced");
-  const script = await addCutouts(
-    { db, dataDir: deps.production.dataDir, cutter: deps.cutter, log: deps.production.log },
-    plannedScript(deps, projectId, music),
-  );
+  let script;
+  try {
+    script = await addCutouts(
+      { db, dataDir: deps.production.dataDir, cutter: deps.cutter, log: deps.production.log, progress: (done, total) => preparing.set(projectId, { done, total }) },
+      plannedScript(deps, projectId, music),
+    );
+  } finally {
+    preparing.delete(projectId);
+  }
   if (busy()) throw new Error("This documentary is already being produced");
   // Production finds its project by the script's name.
   db.update(projects).set({ slug: script.slug }).where(eq(projects.id, projectId)).run();

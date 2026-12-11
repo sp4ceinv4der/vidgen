@@ -4,7 +4,12 @@ import { cuesIn, visualSchema, type Visual } from "../render/templates.ts";
 import { landCrossings } from "../render/map.ts";
 
 /** Templates the planner may fill. compare, counter and section draw ships and canals only. */
-export const PLANNABLE = ["title", "map", "timeline", "bars", "statement", "kinetic"] as const;
+export const PLANNABLE = ["title", "map", "timeline", "bars", "statement", "kinetic", "portrait", "brand", "line", "counter", "network", "globe", "unfold", "place"] as const;
+
+/** Cards that show a real person or a company: the planner names them, and the picture is found afterwards. */
+export const FIGURES = { portrait: "person", brand: "company", place: "place" } as const;
+/** Stands in for the picture until it is found; never rendered. */
+export const PENDING_PICTURE = { file: `media/${"0".repeat(64)}.png`, credit: "Not found yet" };
 
 export function clip(text: string, length: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -61,6 +66,12 @@ function claimedNumbers(visual: Visual): string[] {
       return digits([visual.figure.value, ...visual.details.map((d) => d.text), visual.headline].join(" "));
     case "map":
       return visual.stat ? [String(visual.stat.value)] : [];
+    case "line":
+      return visual.points.map((p) => String(p.value));
+    case "counter":
+      return [String(visual.value)];
+    case "network":
+      return visual.stages.map((s) => String(s.value));
     case "kinetic":
       return digits(visual.lines.map((l) => l.text).join(" "));
     case "title":
@@ -96,11 +107,14 @@ export function checkVisual(
   }
   // Pictures only come from the media library, and generated cards have none.
   delete params.image;
+  const figure = proposal.template in FIGURES;
   // The one motif draws ships in a canal.
   delete params.motif;
   // Added when the video is produced, from what is really in it.
   delete params.press;
   delete params.picture;
+  // A portrait or logo card is found by name once the plan is made; the schema needs a stand-in now.
+  if (figure) params.picture = PENDING_PICTURE;
   const parsed = visualSchema.safeParse(clampCues({ ...params, template: proposal.template }, sentences - 1));
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;

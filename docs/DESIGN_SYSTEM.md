@@ -166,6 +166,16 @@ headline) always sits top left. Shapes of composition, to alternate between scen
 
 - **Full frame**: photograph or map with text over a scrim.
 - **Column and canvas**: text in the left third, graphic in the rest (maps, comparisons).
+  A map after another map within 30 degrees carries on from where that one ended (`from`, set by
+  `linkMaps`) instead of replaying the globe opening; labels never cover each other, and a heading
+  shrinks to end above what sits below it.
+  Map variety: `look` (paper, dusk, blueprint, ink, coral) changes only water and land colours;
+  `projection` is a globe or `flat` (coasts, deltas); `opening` is globe, pullback (tight, then
+  wide), push (wide, then close) or drift; `marks` are pulse, area (a circle of a stated radius),
+  badge (a figure at a place) and measure (a stated distance). Unset looks and openings are
+  assigned by `varyMaps`: one look per chapter, a different arrival per map. Islands under about
+  300 km² get a halo so atolls stay visible. Natural Earth 10m is coarse for atolls: it shows where
+  they are, not their shape.
 - **Print on paper**: framed image on one side, large year and caption on the other.
 - **Typography only**: a short sentence, large, for a turn in the story.
 
@@ -244,6 +254,11 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `timeline` | events on a scale, optionally a highlighted period |
 | `bars` | a few values side by side |
 | `compare` | two quantities as rows of icons |
+| `line` | a quantity over time, drawn left to right; `log: true` for exponential growth |
+| `race` | bar-chart race: ranked bars overtaking each other across steps |
+| `network` | dots and links growing across a globe with continents, with a counting total |
+| `globe` | night globe with continents turning to named places, arcs between them |
+| `search` | a generic search box typing a query, ranked results appearing; never a real brand's interface |
 | `counter` | one large number with an icon field showing its scale |
 | `section` | cross-section of a waterway: locks against sea level |
 | `kinetic` | one to three lines of large type |

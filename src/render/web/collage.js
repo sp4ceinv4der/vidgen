@@ -18,25 +18,147 @@
   }
   const between = (a, b) => a + (b - a) * random();
 
+  /** A random-number generator private to the scene, so shading never disturbs the layout's own sequence. */
+  function seeded() {
+    let state = 2166136261;
+    for (const c of JSON.stringify(visual)) state = Math.imul(state ^ c.charCodeAt(0), 16777619) >>> 0;
+    return () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+  }
+  /** Smooth value noise. */
+  function noise(rnd) {
+    const table = Float32Array.from({ length: 256 * 256 }, rnd);
+    return (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const fx = x - xi, fy = y - yi;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const at = (i, j) => table[((j & 255) << 8) | (i & 255)];
+      const top = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * sx;
+      const bottom = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * sx;
+      return top + (bottom - top) * sy;
+    };
+  }
+
+  /**
+   * The folds, as two maps in sheet space: shadow (warm dark, with alpha) and light (cream, with
+   * alpha). A sheet of crumpled paper is a height field built from flat-topped facets of three
+   * sizes (large panels, middling ones, small ones), each bevelled down to a crease where it meets
+   * its neighbour, seen through a warped lens so that the creases wander instead of forming a
+   * honeycomb, with broad swells and fine crinkles on top. Lit from the top left, the slopes give
+   * light and shade; each crease is also darkened where it sinks.
+   */
+  function foldMaps(w, h) {
+    const random = seeded();
+    const vn = noise(random);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    const unit = w / 880;
+    const light = (() => { const v = [-0.5, -0.62, 0.6]; const n = Math.hypot(...v); return v.map((q) => q / n); })();
+    const layers = [{ size: 190, weight: 1, cap: 0.3 }, { size: 90, weight: 0.62, cap: 0.34 }, { size: 42, weight: 0.34, cap: 0.4 }].map(({ size, weight, cap }) => {
+      const G = size * unit;
+      const gx = Math.ceil(w / G) + 4, gy = Math.ceil(h / G) + 4;
+      const cells = [];
+      for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) cells.push([(i - 1.5 + random() * 0.9) * G, (j - 1.5 + random() * 0.9) * G]);
+      return { G, gx, cells, weight, cap };
+    });
+    const height = new Float32Array(w * h), crease = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const wx = x + unit * (34 * (vn(x * 0.006 / unit + 4, y * 0.006 / unit) - 0.5) + 9 * (vn(x * 0.03 / unit, y * 0.03 / unit + 7) - 0.5));
+        const wy = y + unit * (34 * (vn(x * 0.006 / unit, y * 0.006 / unit + 9) - 0.5) + 9 * (vn(x * 0.03 / unit + 3, y * 0.03 / unit) - 0.5));
+        let total = 0, sunk = 0;
+        for (const { G, gx, cells, weight, cap } of layers) {
+          const ci = Math.floor(wx / G) + 2, cj = Math.floor(wy / G) + 2;
+          let d1 = Infinity, d2 = Infinity;
+          for (let j = cj - 1; j <= cj + 1; j++) {
+            for (let i = ci - 1; i <= ci + 1; i++) {
+              const cell = cells[j * gx + i];
+              if (!cell) continue;
+              const d = (cell[0] - wx) ** 2 + (cell[1] - wy) ** 2;
+              if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+            }
+          }
+          const edge = (Math.sqrt(d2) - Math.sqrt(d1)) / 2;
+          total += weight * Math.min(edge, cap * G);
+          sunk += weight * Math.exp(-edge / (1.1 * unit));
+        }
+        const i = y * w + x;
+        const crinkle = 1 - Math.abs(2 * vn(x * 0.16 / unit, y * 0.16 / unit) - 1);
+        const fine = 1 - Math.abs(2 * vn(x * 0.37 / unit + 40, y * 0.37 / unit) - 1);
+        height[i] = total + unit * (44 * (vn(x * 0.0045 / unit, y * 0.0045 / unit + 15) - 0.5) + 0.9 * crinkle * crinkle + 0.4 * fine * fine);
+        crease[i] = sunk;
+      }
+    }
+    const dark = new ImageData(w, h), bright = new ImageData(w, h);
+    const lit = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const gx = (height[i + 1] - height[i - 1]) * 0.5 / unit * 0.55, gy = (height[i + w] - height[i - w]) * 0.5 / unit * 0.55;
+        lit[i] = (-gx * light[0] - gy * light[1] + light[2]) / Math.sqrt(1 + gx * gx + gy * gy);
+      }
+    }
+    let mean = 0;
+    for (const v of lit) mean += v;
+    mean /= lit.length;
+    let spread = 0;
+    for (const v of lit) spread += (v - mean) ** 2;
+    spread = Math.sqrt(spread / lit.length) || 1;
+    for (let i = 0; i < lit.length; i++) {
+      const z = (lit[i] - mean) / spread;
+      const shadow = clamp(0.04 + 0.3 * Math.max(0, -z) + 0.4 * clamp(crease[i]));
+      const glow = clamp(0.26 * Math.max(0, z));
+      const k = i * 4;
+      dark.data[k] = 46; dark.data[k + 1] = 34; dark.data[k + 2] = 22; dark.data[k + 3] = Math.round(shadow * 255 * 0.85);
+      bright.data[k] = 255; bright.data[k + 1] = 253; bright.data[k + 2] = 246; bright.data[k + 3] = Math.round(glow * 255 * 0.9);
+    }
+    const make = (data) => {
+      const canvasElement = document.createElement("canvas");
+      canvasElement.width = w; canvasElement.height = h;
+      canvasElement.getContext("2d").putImageData(data, 0, 0);
+      return canvasElement;
+    };
+    return { dark: make(dark), bright: make(bright) };
+  }
+
+  /**
+   * Lays the crumpled shading over `parent`, which is `width` by `height` stage pixels. The paper
+   * starts tightly crumpled and relaxes over the first second and a half, as the text arrives;
+   * it never goes fully flat.
+   */
+  function wrinkle(parent, width, height, { rest = 0.65 } = {}) {
+    const maps = foldMaps(Math.round(width / 2), Math.round(height / 2));
+    const layers = [maps.dark, maps.bright].map((texture, i) => {
+      Object.assign(texture.style, { position: "absolute", left: "0", top: "0", width: `${width}px`, height: `${height}px` });
+      parent.appendChild(texture);
+      return { texture, strength: i ? 0.85 : 1 };
+    });
+    const relax = tween(0.15, 1.5, ease.inOut);
+    on((t) => {
+      const p = relax(t);
+      for (const { texture, strength } of layers) {
+        texture.style.opacity = strength * (1 - (1 - rest) * p);
+        // The sheet is pulled very slightly out of shape while it is still crumpled.
+        texture.style.transform = `scale(${1 + 0.035 * (1 - p)})`;
+      }
+    });
+    return layers;
+  }
+
   /** Creased off-white paper, ruled as graph paper. Call before anything else is added. */
   function paper(parent = stage) {
     const g = canvas(parent);
     g.fillStyle = colour.paper;
     g.fillRect(0, 0, 1920, 1080);
-    g.filter = "blur(14px)";
-    for (let i = 0; i < 16; i++) {
-      const width = between(40, 130);
+    // The warm stains of the unfold sheet; the folds themselves come from wrinkle().
+    for (let i = 0; i < 40; i++) {
+      const blot = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      blot.addColorStop(0, `rgba(120, 95, 50, ${between(0.02, 0.05)})`);
+      blot.addColorStop(1, "rgba(120, 95, 50, 0)");
       g.save();
       g.translate(between(0, 1920), between(0, 1080));
-      g.rotate(between(0, Math.PI));
-      const fold = g.createLinearGradient(0, -width, 0, width);
-      fold.addColorStop(0, "rgba(255, 255, 255, 0)");
-      fold.addColorStop(0.45, "rgba(255, 255, 255, 0.2)");
-      fold.addColorStop(0.55, "rgba(90, 70, 40, 0.05)");
-      fold.addColorStop(1, "rgba(90, 70, 40, 0)");
-      g.fillStyle = fold;
+      g.scale(between(120, 340), between(80, 240));
+      g.fillStyle = blot;
       g.beginPath();
-      g.ellipse(0, 0, between(200, 600), width, 0, 0, Math.PI * 2);
+      g.arc(0, 0, 1, 0, Math.PI * 2);
       g.fill();
       g.restore();
     }
@@ -49,6 +171,7 @@
     shade.addColorStop(1, "rgba(80, 60, 30, 0.22)");
     g.fillStyle = shade;
     g.fillRect(0, 0, 1920, 1080);
+    wrinkle(parent, 1920, 1080);
   }
 
   /** The outline of a piece torn from a sheet, as a clip path that follows the box's size. */
@@ -291,10 +414,27 @@
     return tone;
   }
 
+  /** A sheet that has been crumpled and smoothed out: shaded folds, and sometimes a turned-up corner. */
+  function crumple(paper) {
+    const W = 1808, H = 1008;
+    wrinkle(paper, W, H);
+    if (random() < 0.6) {
+      const art = svg(paper, "svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
+      Object.assign(art.style, { position: "absolute", left: "0", top: "0", overflow: "hidden" });
+      const corner = Math.floor(random() * 4);
+      const size = between(110, 190);
+      const [x, y] = [corner % 2 ? W : 0, corner < 2 ? 0 : H];
+      const [sx, sy] = [corner % 2 ? -1 : 1, corner < 2 ? 1 : -1];
+      svg(art, "polygon", { points: `${x},${y} ${x + sx * size},${y} ${x},${y + sy * size * 0.85}`, fill: "#d9cfb8" });
+      svg(art, "line", { x1: x + sx * size, y1: y, x2: x, y2: y + sy * size * 0.85, stroke: "rgba(40,30,10,0.35)", "stroke-width": 3 });
+    }
+  }
+
   /** A clean sheet laid over the newspaper, for what has to be read closely: charts and dates. */
   function sheet() {
     backdrop(visual.press, "desk");
     const page = torn(stage, "chart-sheet");
+    crumple(page.querySelector(".scrap-paper"));
     tape(page, { left: 60, top: -20 }, -4);
     tape(page, { right: 60, top: -20 }, 5);
     drop(page, 0, { y: 30 });
@@ -379,5 +519,5 @@
     return mount;
   };
 
-  Object.assign(T, { random, between, paper, torn, chip, tape, drop, push, stroke, circle, underline, arrow, pins, ornaments, backdrop, sheet, cutting });
+  Object.assign(T, { foldMaps, random, between, paper, torn, chip, tape, drop, push, stroke, circle, underline, arrow, pins, ornaments, backdrop, sheet, cutting });
 })();

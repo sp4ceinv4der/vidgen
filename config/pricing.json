@@ -21,6 +21,16 @@
       "verifiedOn": "2026-12-07"
     },
     {
+      "provider": "xai",
+      "model": "grok-imagine-image-2.0",
+      "unit": "image",
+      "price": 0.04,
+      "currency": "USD",
+      "effectiveDate": "2026-12-10",
+      "source": "https://docs.grok.com/developers/models/grok-imagine-image-2.0",
+      "verifiedOn": "2026-12-10"
+    },
+    {
       "provider": "fake",
       "model": "fake-fast",
       "unit": "second",

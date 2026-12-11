@@ -1,5 +1,5 @@
 import { serverText, t } from "../lib/i18n.ts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ClipEstimate, SceneInfo, ScenesPage } from "../../../src/server/contract.ts";
 import { costText } from "../components/CostSummary.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
@@ -24,6 +24,15 @@ export function Scenes({ id }: { id: string }) {
   const { busy, failure, run } = useAction(reload);
   const [size, setSize] = useState(0);
   const [music, setMusic] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => {
+    if (!starting) return setPreparing(null);
+    const timer = setInterval(() => {
+      void fetch(`/api/v1/projects/${id}/produce-progress`).then((r) => r.json()).then(setPreparing, () => undefined);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [starting, id]);
   const [voice, setVoice] = useState("");
   const [style, setStyle] = useState<Delivery>();
 
@@ -47,10 +56,12 @@ export function Scenes({ id }: { id: string }) {
   async function produce() {
     const { label, ...output } = SIZES[size]!;
     if (!window.confirm(`${t("Produce the video?")}\n\n${costText(data!.cost)}`)) return;
+    setStarting(true);
     await run(async () => {
       await send("POST", `/projects/${id}/produce`, { ...output, ...(music && { music }) });
       window.location.hash = "#/production";
     });
+    setStarting(false);
   }
 
   return (
@@ -152,8 +163,17 @@ export function Scenes({ id }: { id: string }) {
                 ))}
               </select>
               <button className="primary" disabled={busy} onClick={() => void produce()}>
-                {t("Produce video")}
+                {starting ? t("Preparing the pictures…") : t("Produce video")}
               </button>
+              {starting && (
+                <p className="pending" role="status">
+                  {t("Cutting subjects out of pictures on this computer before the video is queued. This can take a few minutes; the page moves on by itself.")}
+                  {preparing && preparing.total > 0 && ` ${t("{done} of {total}", { done: preparing.done, total: preparing.total })}`}
+                </p>
+              )}
+              {starting && preparing && preparing.total > 0 && (
+                <progress value={preparing.done} max={preparing.total} aria-label={t("Preparing the pictures…")} />
+              )}
             </>
           )}
         </div>

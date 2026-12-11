@@ -66,7 +66,7 @@ export function projectSummaries(db: Db, now = Date.now()): ProjectSummary[] {
         title: project.title,
         topic: project.topic,
         state: projectState(own, video !== undefined, words.has(project.id), now),
-        hasScript: own.some((j) => j.type === SCRIPT_JOB),
+        hasScript: own.some((j) => j.type === SCRIPT_JOB) || words.has(project.id),
         wordCount: words.get(project.id) ?? null,
         sceneCount: sceneCounts.get(project.id) ?? 0,
         durationSeconds: video?.durationSeconds ?? null,

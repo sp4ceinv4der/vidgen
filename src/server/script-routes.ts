@@ -28,6 +28,21 @@ import {
 } from "./contract.ts";
 
 const idParams = z.object({ id: z.string() });
+
+/**
+ * A short name for the list and the page header: the working title when the request gives one,
+ * otherwise the topic up to its first colon or whole words, never cut in the middle of a word.
+ */
+export function projectTitle({ topic, instructions }: { topic: string; instructions: string }): string {
+  const named = /working title:\s*["“]([^"”\n]{3,100})["”]/i.exec(instructions)?.[1];
+  if (named) return named.trim();
+  const head = topic.split(":")[0]!.trim();
+  const base = head.length >= 12 ? head : topic;
+  if (base.length <= 80) return base;
+  const words = base.slice(0, 80).split(" ");
+  words.pop();
+  return `${words.join(" ")}…`;
+}
 const choiceSchema = z.object({ provider: z.string().min(1).optional(), model: z.string().min(1).optional() });
 const keyBody = z.object({ apiKey: z.string().trim().regex(/^\S{8,400}$/, "That does not look like an API key") });
 
@@ -41,7 +56,7 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
     const choice = choiceSchema.parse(request.body);
     selectModel(llm, choice);
     return db.transaction(() => {
-      const project = createProject(db, dataDir, { title: params.topic.slice(0, 120), topic: params.topic });
+      const project = createProject(db, dataDir, { title: projectTitle(params), topic: params.topic });
       startScript(scripts, project.id, params, choice);
       return { id: project.id };
     });

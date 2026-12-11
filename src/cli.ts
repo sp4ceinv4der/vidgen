@@ -17,6 +17,7 @@ import { launchBrowser } from "./render/renderer.ts";
 import { TEMPLATES } from "./render/templates.ts";
 import { projectRelativePath, toAbsolute } from "./paths.ts";
 import { addMedia, LICENCES, listMedia, mediaReference, type MediaInfo } from "./media/library.ts";
+import { approveThumbnailArt, estimateArt, generateThumbnailArt, listThumbnailArt, rejectThumbnailArt } from "./planning/thumbnail-art.ts";
 import { listClips, requestVideo, reviewClip } from "./services/generation.ts";
 import { askSecret } from "./services/secret-prompt.ts";
 import { createProject, getProject, listProjects } from "./services/projects.ts";
@@ -348,6 +349,51 @@ mediaCommand.command("list").action(() =>
       const length = item.durationSeconds ? ` ${item.durationSeconds.toFixed(1)}s` : "";
       console.log(`${mediaReference(item)}  ${item.origin}/${item.licence}  ${item.width}x${item.height}${length}  ${item.description}`);
     }
+  }),
+);
+
+const art = program.command("thumbnail-art").description("Grok-generated thumbnail backgrounds (paid, owner approves each)");
+
+art
+  .command("generate <projectId> <subject>")
+  .description("Ask Grok Imagine for pictures; without --confirm only the cost is shown")
+  .option("--count <n>", "pictures to ask for, 1 to 4", "1")
+  .option("--confirm", "send the request and pay for it")
+  .action((projectId: string, subject: string, options: { count: string; confirm?: boolean }) =>
+    withApp(async (app) => {
+      const count = Number(options.count);
+      const estimate = estimateArt(app.llm.prices, count);
+      if (estimate === undefined) throw new Error("No price for the xAI image model in config/pricing.json");
+      console.log(`Estimated cost: ${formatUsd(estimate)} for ${count} picture(s).`);
+      if (!options.confirm) return console.log("Nothing sent. Add --confirm to generate.");
+      const names = await generateThumbnailArt(
+        { db: app.db, dataDir: app.dataDir, prices: app.llm.prices, apiKey: () => app.llm.credentials.get("xai", "XAI_API_KEY") },
+        projectId,
+        subject,
+        count,
+      );
+      for (const name of names) console.log(`${name}  ${toAbsolute(app.dataDir, projectRelativePath(projectId, "assets", "thumbnail-art", name))}`);
+    }),
+  );
+
+art.command("list <projectId>").action((projectId: string) =>
+  withApp((app) => {
+    for (const c of listThumbnailArt(app.dataDir, projectId)) console.log(`${c.name}  ${toAbsolute(app.dataDir, c.relativePath)}`);
+  }),
+);
+
+art
+  .command("approve <projectId> <name>")
+  .requiredOption("--subject <text>", "what it shows, kept as its description")
+  .description("Add a picture to the media library; thumbnails can then use it")
+  .action((projectId: string, name: string, options: { subject: string }) =>
+    withApp(async (app) => console.log(mediaReference(await approveThumbnailArt(app, projectId, name, options.subject)))),
+  );
+
+art.command("reject <projectId> <name>").action((projectId: string, name: string) =>
+  withApp(async (app) => {
+    await rejectThumbnailArt(app.dataDir, projectId, name);
+    console.log("Rejected and deleted.");
   }),
 );
 

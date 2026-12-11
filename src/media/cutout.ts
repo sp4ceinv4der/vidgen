@@ -73,10 +73,14 @@ export function cleanSubject(mask: Uint8Array, width: number, height: number): b
   return Math.max(...pieces) >= solid * 0.9;
 }
 
-export function createCutter(modelDir: string, cacheDir: string): Cutter {
-  let loading: Promise<(frame: Buffer) => Promise<{ mask: Uint8Array; width: number; height: number }>> | undefined;
+/** The model's mask of the main subject of a picture: 0 to 255 per pixel, at the picture's size. */
+export type Segmenter = (frame: Buffer) => Promise<{ mask: Uint8Array; width: number; height: number }>;
 
-  async function load() {
+/** Loads the model on first use and keeps it, so cut-outs and outlines share one copy. */
+export function createSegmenter(modelDir: string): Segmenter {
+  let loading: Promise<Segmenter> | undefined;
+
+  async function load(): Promise<Segmenter> {
     const { AutoModel, AutoProcessor, RawImage, env } = await import("@huggingface/transformers");
     env.cacheDir = modelDir;
     const model = await AutoModel.from_pretrained(MODEL, { dtype: "fp32", device: "cpu" });
@@ -90,6 +94,16 @@ export function createCutter(modelDir: string, cacheDir: string): Cutter {
     };
   }
 
+  return async (frame) => {
+    loading ??= load().catch((error) => {
+      loading = undefined;
+      throw error;
+    });
+    return (await loading)(frame);
+  };
+}
+
+export function createCutter(modelDir: string, cacheDir: string, segment: Segmenter = createSegmenter(modelDir)): Cutter {
   return async (file, signal) => {
     // Library files are named by their content, so a result holds for good.
     const name = path.basename(file, path.extname(file));
@@ -105,11 +119,7 @@ export function createCutter(modelDir: string, cacheDir: string): Cutter {
       const filter = footage ? "thumbnail=90,scale=1280:-2" : "scale='min(1280,iw)':-2";
       await runTool("ffmpeg", ["-y", "-v", "error", "-i", file, "-vf", filter, "-frames:v", "1", "-update", "1", still], signal);
       const frame = await readFile(still);
-      loading ??= load().catch((error) => {
-        loading = undefined;
-        throw error;
-      });
-      const { mask, width, height } = await (await loading)(frame);
+      const { mask, width, height } = await segment(frame);
       if (!cleanSubject(mask, width, height)) {
         await writeFile(refused, "");
         return undefined;

@@ -47,3 +47,51 @@ test("streams job events as they happen and closes with a client attached", asyn
     destroy(context);
   }
 });
+
+test("an imported draft script opens, and a documentary can be removed with its files", async () => {
+  const context = testApp();
+  const server = buildServer(context.app);
+  try {
+    const { scriptChapters, scriptVersions } = await import("../src/db/schema.ts");
+    const { createProject } = await import("../src/services/projects.ts");
+    const database = context.app.scripts.llm.db;
+    const project = createProject(database, context.dataDir, { title: "Imported", topic: "A topic" });
+    database.insert(scriptVersions).values({ id: "v1", projectId: project.id, runId: null, version: 1, title: "Imported", summary: "s", status: "draft", provider: "imported", model: "m", wordCount: 3, createdAt: 1 }).run();
+    database.insert(scriptChapters).values({ id: "c1", versionId: "v1", position: 0, title: "One", paragraphs: [{ text: "Three words here.", facts: [] }], facts: [], notes: "", wordCount: 3 }).run();
+
+    const [listed] = (await server.inject({ url: `${API}/projects` })).json<ProjectSummary[]>();
+    assert.equal(listed!.hasScript, true);
+
+    const removed = await server.inject({ method: "DELETE", url: `${API}/projects/${project.id}` });
+    assert.equal(removed.statusCode, 200);
+    assert.deepEqual((await server.inject({ url: `${API}/projects` })).json(), []);
+    assert.equal((await server.inject({ method: "DELETE", url: `${API}/projects/${project.id}` })).statusCode, 404);
+  } finally {
+    await server.close();
+    destroy(context);
+  }
+});
+
+test("a documentary with paid clips is removed only when forced, and its model calls stay", async () => {
+  const context = testApp();
+  const server = buildServer(context.app);
+  try {
+    const { aiCalls, generations } = await import("../src/db/schema.ts");
+    const { createProject } = await import("../src/services/projects.ts");
+    const db = context.app.scripts.llm.db;
+    const project = createProject(db, context.dataDir, { title: "Paid", topic: "T" });
+    db.insert(generations).values({ id: "g1", projectId: project.id, provider: "xai", model: "m", simulated: false, request: {}, status: "succeeded", estimatedMicros: 120000, reservedMicros: 0, actualMicros: 120000, createdAt: 1 }).run();
+    db.insert(aiCalls).values({ id: "a1", projectId: project.id, provider: "p", model: "m", purpose: "x", billing: "per_token", status: "succeeded", estimatedMicros: 5, reservedMicros: 0, createdAt: 1 } as never).run();
+
+    const refused = await server.inject({ method: "DELETE", url: `${API}/projects/${project.id}` });
+    assert.equal(refused.statusCode, 409);
+    assert.match(refused.json<{ message: string }>().message, /Remove anyway\?$/);
+    const done = await server.inject({ method: "DELETE", url: `${API}/projects/${project.id}?force=1` });
+    assert.equal(done.statusCode, 200);
+    assert.equal(db.select().from(aiCalls).all().length, 1);
+    assert.equal(db.select().from(generations).all().length, 0);
+  } finally {
+    await server.close();
+    destroy(context);
+  }
+});

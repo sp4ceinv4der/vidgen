@@ -8,7 +8,7 @@ import { aiCalls, generations, plannedScenes, projects, scenePlans } from "../db
 import { NonRetryableError, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { fetchPreview, importStock } from "../media/stock.ts";
 import { listMedia, mediaReference, type Media } from "../media/library.ts";
-import type { Cutter } from "../media/cutout.ts";
+import type { Cutter, Segmenter } from "../media/cutout.ts";
 import { createProjectFolders } from "../paths.ts";
 import { production } from "../production/config.ts";
 import { getVideoSettings } from "../pricing/budget.ts";
@@ -38,7 +38,10 @@ import {
   type SceneData,
 } from "./model.ts";
 import { directDelivery, type Voice } from "./delivery.ts";
-import { checkVisual, clip, textCard } from "./visuals.ts";
+import { findLogo, frameColour, isLight } from "../media/logos.ts";
+import { findPortrait } from "../media/people.ts";
+import { findPlacePhoto } from "../media/places.ts";
+import { checkVisual, clip, FIGURES, textCard } from "./visuals.ts";
 
 export const PLAN_JOB = "scenes.plan";
 export const DEFAULT_VOICE: Voice = { id: "af_heart", speed: 1 };
@@ -59,6 +62,8 @@ export interface PlanningDeps {
   fetcher?: typeof fetch;
   /** Lifts subjects out of photographs for the cards; without it they are shown whole. */
   cutter?: Cutter;
+  /** Finds the main subject of a frame, to place and outline animations over footage. */
+  segmenter?: Segmenter;
 }
 
 export function latestPlan(deps: PlanningDeps, projectId: string) {
@@ -164,11 +169,19 @@ export function toScenes(
       return;
     }
     const checked = checkVisual({ template: proposed.show, json: proposed.parameters }, spoken.length, material);
+    const subject = proposed.subject.trim().slice(0, 60);
+    const needsFigure = proposed.show in FIGURES;
+    if (needsFigure && !subject && "visual" in checked) {
+      checked.visual = card;
+      scenes.push({ ...base, sentences: spoken, searched: true, visual: card, note: `The planned ${proposed.show} named nobody.` });
+      return;
+    }
     scenes.push({
       ...base,
       sentences: spoken,
       searched: true,
       visual: "visual" in checked ? checked.visual : card,
+      ...("visual" in checked && needsFigure && { figure: { kind: FIGURES[proposed.show as keyof typeof FIGURES], name: subject } }),
       ...("problem" in checked && { note: `The planned ${proposed.show} could not be used: ${checked.problem}.` }),
     });
   });
@@ -302,6 +315,50 @@ async function placeLibrary(deps: PlanningDeps, plan: NonNullable<ReturnType<typ
   return true;
 }
 
+/**
+ * Finds the pictures of the people and companies the planner named. A picture is only used when
+ * a free library has one whose file is named for the subject; otherwise the scene is a text card.
+ */
+async function withFigures(deps: PlanningDeps, scenes: SceneData[], signal: AbortSignal): Promise<SceneData[]> {
+  const lookup = { db: deps.llm.db, dataDir: deps.production.dataDir, fetcher: deps.fetcher };
+  const out: SceneData[] = [];
+  for (const scene of scenes) {
+    const { figure, visual } = scene;
+    if (!figure || (visual.template !== "portrait" && visual.template !== "brand" && visual.template !== "place")) {
+      out.push(scene);
+      continue;
+    }
+    let found: Media | undefined;
+    try {
+      found =
+        figure.kind === "person"
+          ? await findPortrait(lookup, deps.stock, figure.name, signal)
+          : figure.kind === "place"
+            ? await findPlacePhoto(lookup, deps.stock, figure.name, signal)
+            : await findLogo(lookup, deps.stock, figure.name, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      deps.production.log?.(`no picture of ${figure.name}: ${(error as Error).message}`);
+    }
+    const { figure: _done, ...rest } = scene;
+    if (!found || found.kind !== "image") {
+      out.push({ ...rest, visual: textCard(scene.chapter, scene.title), note: `No free picture of ${figure.name} was found, so this is a text card.` });
+      continue;
+    }
+    const picture = { file: mediaReference(found), credit: found.credit };
+    out.push({
+      ...rest,
+      visual:
+        visual.template === "place"
+          ? { ...visual, picture }
+          : visual.template === "portrait"
+          ? { ...visual, picture: { ...picture, cutout: false }, name: visual.name ?? figure.name }
+          : { ...visual, picture, name: visual.name || figure.name, frame: await frameColour(deps.production.dataDir, found.relativePath), card: (await isLight(deps.production.dataDir, found.relativePath)) ? "dark" : "light", showName: await isLight(deps.production.dataDir, found.relativePath) },
+    });
+  }
+  return out;
+}
+
 async function planChapter(
   deps: PlanningDeps,
   plan: NonNullable<ReturnType<typeof latestPlan>>,
@@ -334,7 +391,7 @@ async function planChapter(
     approvedAt: plan.retryApprovedAt ?? undefined,
   });
   const material = [chapter.title, ...sentences, ...facts.flatMap((f) => [f.statement, f.quote])].join("\n");
-  const scenes = toScenes(answer, sentences, chapter.title, material);
+  const scenes = await withFigures(deps, toScenes(answer, sentences, chapter.title, material), signal);
   // Tags are an improvement, not a requirement: a failure here must not repeat the plan call.
   let spoken: string[] | undefined;
   try {

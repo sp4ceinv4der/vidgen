@@ -39,7 +39,7 @@ export const scriptSchema = z
       speed: z.number().min(0.5).max(2).default(1),
       delivery: z.enum(["calm", "documentary", "dramatic"]).optional(),
     }),
-    sources: z.array(z.object({ title: text, url: z.url(), accessedOn: z.iso.date() })).min(1),
+    sources: z.array(z.object({ title: text, url: z.url(), accessedOn: z.iso.date() })),
     /** Claims the sources do not fully support, for human review before publishing. */
     unverified: z.array(text).default([]),
     scenes: z.array(sceneSchema).min(1),

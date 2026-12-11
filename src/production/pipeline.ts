@@ -5,7 +5,7 @@ import path from "node:path";
 import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { assets, projects, renders, scenes } from "../db/schema.ts";
+import { assets, jobs, projects, renders, scenes } from "../db/schema.ts";
 import type { Job, JobQueue } from "../jobs/queue.ts";
 import { NonRetryableError, type JobContext, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { resolveMedia } from "../media/library.ts";
@@ -29,7 +29,7 @@ import {
 import { production } from "./config.ts";
 import { describeVideo } from "./publish.ts";
 import { measureSound, reviewProduction, type Measured } from "./quality.ts";
-import { estimateVideoBytes, hasMemoryForAnotherStep, removeStalePartials, requireDiskSpace } from "./resources.ts";
+import { estimateVideoBytes, hasMemoryForAnotherStep, removeStalePartials, requireDiskSpace, trackRender } from "./resources.ts";
 import { scriptSchema, type Scene, type Script } from "./script.ts";
 import { buildTimeline, toSrt, type SceneAudio, type Timeline } from "./timeline.ts";
 
@@ -204,6 +204,102 @@ export function productionResult(deps: ProductionDeps, jobId: string) {
   return inputs && findRender(deps, inputs.plan.video);
 }
 
+/** One scene of a production: what exists of it so far. */
+export interface SceneProgress {
+  id: string;
+  narrated: boolean;
+  narrationFile: string | null;
+  /** Seconds the scene's clip lasts; known once every scene is narrated. */
+  seconds: number | null;
+  /** When the narration starts within the clip. */
+  narrationOffset: number | null;
+  /** Identifies the scene's animation; known once every scene is narrated. */
+  hash: string | null;
+  clipFile: string | null;
+}
+
+/** Where each scene of a script stands: its narration, length and finished animation. */
+export function sceneProgress(deps: ProductionDeps, projectId: string, input: Script, output: OutputSettings): SceneProgress[] {
+  const script = resolveMedia(deps.db, deps.dataDir, input);
+  const run: Run = { projectId, script, output: outputSchema.parse(output) };
+  const audio = sceneAudio(deps, run);
+  const timeline = audio && buildTimeline(audio, run.output.fps);
+  const plan = timeline && renderPlan(deps, run, timeline);
+  return script.scenes.map((scene, i) => {
+    const key = scene.narration.length ? narrationKey(deps, script.voice, scene.narration, scene.spoken) : "silent";
+    const narrationFile = scene.narration.length ? narrationPath(projectId, scene.id, key) : null;
+    const placed = timeline?.scenes[i];
+    const hash = plan?.[i]?.animation.contentHash ?? null;
+    return {
+      id: scene.id,
+      narrated: !narrationFile || Boolean(findAsset(deps, narrationFile)),
+      narrationFile: narrationFile && findAsset(deps, narrationFile) ? narrationFile : null,
+      seconds: placed ? placed.frames / run.output.fps : null,
+      narrationOffset: placed ? (placed.narrationFrame - placed.startFrame) / run.output.fps : null,
+      hash,
+      clipFile: hash ? (findReusable(deps, hash)?.asset.relativePath ?? null) : null,
+    };
+  });
+}
+
+/** The queued, running or failed render of an animation, if one was asked for. */
+export function renderJobOf(deps: ProductionDeps, projectId: string, hash: string) {
+  return deps.db
+    .select()
+    .from(jobs)
+    .where(eq(jobs.idempotencyKey, `${RENDER_JOB}:v2:${projectId}:${hash}`))
+    .get();
+}
+
+/**
+ * Queues the animations a script lacks, for the scenes named (or all), and nothing else: no
+ * segment, no final video. A render that failed or was cancelled is tried again.
+ */
+export async function queueSceneRenders(
+  deps: ProductionDeps,
+  projectId: string,
+  input: Script,
+  output: OutputSettings,
+  only?: Set<string>,
+): Promise<{ id: string; hash: string; queued: boolean }[]> {
+  const script = resolveMedia(deps.db, deps.dataDir, input);
+  for (const scene of script.scenes) deps.renderer.fingerprint(scene.visual);
+  const run: Run = { projectId, script, output: outputSchema.parse(output) };
+  const audio = sceneAudio(deps, run);
+  if (!audio) throw new Error("The video's narration is not complete yet, so scenes cannot be rendered");
+  const timeline = buildTimeline(audio, run.output.fps);
+  const wanted = renderPlan(deps, run, timeline).flatMap((c, i) =>
+    !only || only.has(c.scene.id) ? [{ ...c, cues: timeline.scenes[i]!.cues }] : [],
+  );
+  const missing = wanted.filter((c) => !findReusable(deps, c.animation.contentHash));
+  const { width, height } = run.output;
+  await requireDiskSpace(
+    deps.dataDir,
+    estimateVideoBytes(missing.reduce((sum, c) => sum + c.animation.spec.frames, 0), width, height),
+  );
+  return wanted.map(({ scene, animation, cues }) => {
+    const hash = animation.contentHash;
+    if (!missing.some((m) => m.animation.contentHash === hash)) return { id: scene.id, hash, queued: false };
+    const instance = findInstance(deps.db, hash);
+    if (instance?.reviewStatus === "rejected") {
+      throw new Error(`Scene "${scene.id}" needs animation ${instance.id}, which was rejected. Change the scene's visual.`);
+    }
+    const earlier = renderJobOf(deps, projectId, hash);
+    if (earlier && (earlier.status === "failed" || earlier.status === "cancelled")) deps.queue.reopen(earlier.id);
+    const { frames, fps } = animation.spec;
+    ensureJob(deps, RENDER_JOB, `${projectId}:${hash}`, {
+      projectId,
+      sceneId: scene.id,
+      description: `${script.title}: ${scene.title}`,
+      tags: scene.tags,
+      visual: scene.visual,
+      sentenceStarts: cues,
+      output: { frames, fps, width, height },
+    });
+    return { id: scene.id, hash, queued: true };
+  });
+}
+
 /** What exists and what is still to do for a script at an output format. */
 export function productionStatus(deps: ProductionDeps, input: Script, output: OutputSettings) {
   const script = resolveMedia(deps.db, deps.dataDir, input);
@@ -221,12 +317,21 @@ export function productionStatus(deps: ProductionDeps, input: Script, output: Ou
   const rendered = plan?.filter((c) => findReusable(deps, c.animation.contentHash)).length ?? 0;
   const inputs = composeInputs(deps, run);
   const segments = inputs?.plan.segments.filter((s) => findAsset(deps, s.path)).length ?? 0;
+  // Each scene's own progress, for the list on the production page.
+  const perScene = script.scenes.map((scene, i) => ({
+    id: scene.id,
+    title: scene.title,
+    template: scene.visual.template,
+    narrated: !scene.narration.length || Boolean(findAsset(deps, narrationPath(project.id, scene.id, narrationKey(deps, script.voice, scene.narration, scene.spoken)))),
+    rendered: Boolean(plan?.[i] && findReusable(deps, plan[i]!.animation.contentHash)),
+    assembled: Boolean(inputs?.plan.segments[i] && findAsset(deps, inputs.plan.segments[i]!.path)),
+  }));
   const video = inputs && findRender(deps, inputs.plan.video)?.relativePath;
   const failed = deps.queue
     .list()
     .filter((j) => STEP_TYPES.includes(j.type) && j.status === "failed")
     .filter((j) => (j.payload as { projectId?: string }).projectId === project.id);
-  return { projectId: project.id, total, narrated, rendered, segments, video, failed };
+  return { projectId: project.id, total, narrated, rendered, segments, video, failed, perScene };
 }
 
 /** Creates or updates the project for a script and queues its production. */
@@ -525,11 +630,8 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
         estimateVideoBytes(step.output.frames, step.output.width, step.output.height),
       );
       const started = Date.now();
-      const { instance, reused } = await obtainAnimation(
-        deps,
-        animation,
-        { description: step.description, tags: step.tags },
-        signal,
+      const { instance, reused } = await trackRender(step.sceneId, () =>
+        obtainAnimation(deps, animation, { description: step.description, tags: step.tags }, signal),
       );
       const left = deps.queue.pending([RENDER_JOB], step.projectId) - 1;
       await logLine(

@@ -2,13 +2,15 @@
 // cut off too much; it is fitted to the narration's length and muted. Nothing is written over it, by
 // the owner's choice: credits are listed in the video's description. Everything else is drawn by
 // the wrapped renderer.
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { runTool } from "../ffmpeg.ts";
+import { ffmpegPath, runTool } from "../ffmpeg.ts";
 import { NonRetryableError } from "../jobs/worker.ts";
 import { probe } from "../production/compose.ts";
-import { imagePath, type SceneRenderSpec } from "./page.ts";
-import type { SceneRenderer } from "./renderer.ts";
+import { buildPage, imagePath, STAGE, type SceneRenderSpec } from "./page.ts";
+import { launchBrowser, type SceneRenderer } from "./renderer.ts";
 import type { Visual } from "./templates.ts";
 
 /** Footage may be slowed to this speed, and its last frame held this long, to fill a scene. */
@@ -54,7 +56,10 @@ export class ClipRenderer implements SceneRenderer {
   fingerprint(visual: Visual): string {
     if (visual.template !== "clip") return this.base.fingerprint(visual);
     // The footage itself is part of the parameters: its file name is its content hash.
-    return createHash("sha256").update(readFileSync(new URL(import.meta.url))).digest("hex");
+    const hash = createHash("sha256").update(readFileSync(new URL(import.meta.url)));
+    // An overlay is drawn by a web template, so its code is part of the clip too.
+    if (visual.overlay) hash.update(this.base.fingerprint(visual.overlay));
+    return hash.digest("hex");
   }
 
   async render(spec: SceneRenderSpec, destination: string, signal?: AbortSignal): Promise<void> {
@@ -82,6 +87,10 @@ export class ClipRenderer implements SceneRenderer {
         // One spare second, so rounding can never leave the clip a frame short.
         `tpad=stop_mode=clone:stop_duration=${(Math.max(0, hold) + 1).toFixed(3)},format=yuv420p[v]`,
     ];
+    if (visual.overlay) {
+      await this.withOverlay(spec, visual.overlay, footage, filters[0]!, destination, signal);
+      return;
+    }
     await runTool(
       "ffmpeg",
       [
@@ -96,5 +105,69 @@ export class ClipRenderer implements SceneRenderer {
       signal,
       120_000 + needed * 30_000,
     );
+  }
+
+  /**
+   * Footage with an animation on top. The animation is drawn by the browser on a transparent frame,
+   * one PNG per frame, and joined to the footage in the same FFmpeg run, so nothing is encoded twice.
+   */
+  private async withOverlay(
+    spec: SceneRenderSpec,
+    overlay: NonNullable<Extract<SceneRenderSpec["visual"], { template: "clip" }>["overlay"]>,
+    footage: string,
+    chain: string,
+    destination: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const { frames, fps, width, height } = spec;
+    const visual = spec.visual as Extract<SceneRenderSpec["visual"], { template: "clip" }>;
+    const graph = `${chain.replace(/\[v\]$/, "[base]")};[1:v]format=rgba[top];[base][top]overlay=format=auto:eof_action=pass,format=yuv420p[v]`;
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({ viewport: STAGE, deviceScaleFactor: width / STAGE.width });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("**/*", (route) => route.abort());
+      await page.setContent(buildPage({ ...spec, visual: overlay }, this.dataDir));
+      await page.evaluate("document.fonts.ready.then(() => window.ready())");
+      if (errors.length) throw new NonRetryableError(`Overlay template failed: ${errors.join("; ")}`);
+
+      const encoder = spawn(
+        ffmpegPath("ffmpeg"),
+        [
+          "-y", "-v", "error",
+          "-ss", visual.start.toFixed(3), "-i", footage,
+          "-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "pipe:0",
+          "-filter_complex", graph,
+          "-map", "[v]", "-an", "-frames:v", String(frames), "-r", String(fps),
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+          "-f", "mp4", destination,
+        ],
+        { stdio: ["pipe", "ignore", "pipe"] },
+      );
+      let log = "";
+      encoder.stderr.on("data", (chunk) => (log += chunk));
+      const closed = once(encoder, "close") as Promise<[number | null]>;
+      closed.catch(() => {});
+      encoder.stdin.on("error", () => {});
+      try {
+        for (let frame = 0; frame < frames; frame++) {
+          signal?.throwIfAborted();
+          await page.evaluate(`window.seek(${frame / fps})`);
+          const image = await page.screenshot({ type: "png", omitBackground: true });
+          if (errors.length) throw new NonRetryableError(`Overlay template failed: ${errors.join("; ")}`);
+          if (encoder.exitCode !== null) break;
+          if (!encoder.stdin.write(image)) await Promise.race([once(encoder.stdin, "drain"), closed]);
+        }
+        encoder.stdin.end();
+        const [code] = await closed;
+        if (code !== 0) throw new Error(`FFmpeg failed while adding the animation: ${log.trim()}`);
+      } finally {
+        if (encoder.exitCode === null) encoder.kill();
+      }
+    } finally {
+      await browser.close();
+    }
   }
 }

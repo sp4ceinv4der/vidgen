@@ -52,6 +52,8 @@ const run: RunClaude = (args, { input, cwd, env, signal }) =>
 
 const replySchema = z.object({
   is_error: z.boolean(),
+  subtype: z.string().optional(),
+  errors: z.array(z.string()).optional(),
   result: z.string().optional(),
   structured_output: z.unknown().optional(),
   usage: z
@@ -162,7 +164,10 @@ export class ClaudeCodeProvider implements LlmProvider {
     }
     // Nothing is charged per call, so failures never need the "may have been billed" caution.
     if (reply.is_error) {
-      const message = reply.result ?? "Claude Code reported an error.";
+      const message =
+        reply.result ||
+        [reply.subtype, ...(reply.errors ?? [])].filter(Boolean).join(": ") ||
+        "Claude Code reported an error.";
       // Dropped connections pass; a used-up plan limit does not.
       const retryable = /connection|overloaded|timed? ?out/i.test(message);
       throw new LlmError(message, { billed: "no", retryable });

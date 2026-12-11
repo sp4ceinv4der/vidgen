@@ -1,6 +1,7 @@
 window.TEMPLATES.compare = (T) => {
-  const { visual, stage, el, drawing, svg, place, at, enter, count, header, footnote, on, tween, colour, ease } = T;
-  header(visual, { width: 1160 });
+  const { visual, stage, el, drawing, svg, place, at, enter, count, fit, header, footnote, on, tween, colour, ease } = T;
+  // The columns start at 296: a long heading shrinks to end above them instead of running into them.
+  fit(header(visual, { width: 1160 }).querySelector(".h1"), 137, 40);
   const unit = place(el(stage, "label", visual.unit), { left: 1360, top: 112, width: 440, textAlign: "right", color: "var(--ink-soft)" });
   unit.dataset.text = visual.unit;
   enter(unit, 0.6, { y: 0 });

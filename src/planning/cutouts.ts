@@ -14,12 +14,16 @@ export const CUTOUT_PREFIX = "Cut-out: ";
 const BETWEEN = 2;
 
 export async function addCutouts(
-  deps: { db: Db; dataDir: string; cutter?: Cutter; log?: (message: string) => void },
+  deps: { db: Db; dataDir: string; cutter?: Cutter; log?: (message: string) => void; progress?: (done: number, total: number) => void },
   script: Script,
 ): Promise<Script> {
   const { cutter } = deps;
   if (!cutter) return script;
   let since = BETWEEN;
+  const wanted = script.scenes.filter((s) => (s.visual.template === "kinetic" || s.visual.template === "outro") && s.visual.picture).length;
+  const total = Math.ceil(wanted / BETWEEN);
+  let done = 0;
+  deps.progress?.(0, total);
   const scenes: Script["scenes"] = [];
   for (const scene of script.scenes) {
     const { visual } = scene;
@@ -31,6 +35,7 @@ export async function addCutouts(
       continue;
     }
     let item;
+    deps.progress?.(done, total);
     try {
       const file = await cutter(toAbsolute(deps.dataDir, source.relativePath));
       if (file) {
@@ -47,6 +52,8 @@ export async function addCutouts(
       // A cut-out is decoration: without it the card shows the whole photograph.
       deps.log?.(`cut-out skipped for ${scene.id}: ${(error as Error).message}`);
     }
+    done++;
+    deps.progress?.(done, total);
     if (!item) {
       scenes.push(scene);
       continue;

@@ -1,0 +1,812 @@
+{
+  "slug": "search-wars-demo",
+  "title": "The Search War (template demo)",
+  "topic": "The war of the search engines and the exponential growth of the internet",
+  "summary": "A three-minute demonstration of the animation set, on the topic of the search-engine wars. Not for publication: numbers marked unverified must be checked first.",
+  "voice": {
+    "id": "af_heart",
+    "speed": 1
+  },
+  "sources": [
+    {
+      "title": "CERN: A short history of the Web",
+      "url": "https://home.cern/science/computing/birth-web/short-history-web",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "ARPANET (overview)",
+      "url": "https://en.wikipedia.org/wiki/ARPANET",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "The PageRank Citation Ranking (Page, Brin, Motwani, Winograd)",
+      "url": "http://ilpubs.stanford.edu:8090/361/",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "ITU: Measuring digital development, facts and figures",
+      "url": "https://www.itu.int/en/ITU-D/Statistics/Pages/facts/default.aspx",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "Internet World Stats: usage and population statistics",
+      "url": "https://www.internetworldstats.com/stats.htm",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "Browser wars (overview)",
+      "url": "https://en.wikipedia.org/wiki/Browser_wars",
+      "accessedOn": "2026-12-10"
+    },
+    {
+      "title": "StatCounter: search engine market share",
+      "url": "https://gs.statcounter.com/search-engine-market-share",
+      "accessedOn": "2026-12-10"
+    }
+  ],
+  "unverified": [
+    "DEMO ONLY: the source pages above were listed from memory and not fetched in this run; every figure must be checked against them before publishing.",
+    "Browser share chart: rounded, illustrative values for 1995, 1998 and 2002, not measured data.",
+    "Internet users by year: rounded from Internet World Stats and ITU; 2015 and 2020 are approximate.",
+    "Google's share of searches 'roughly nine in ten': check the current StatCounter figure.",
+    "Portrait of Tim Berners-Lee: photo by Silvio Tanaka, CC BY 2.0, must be credited in the description.",
+    "Era computers: ENIAC 'about 18,000 tubes', the IBM PC's 8088 at 4.77 MHz and the BBN IMP name: check before publishing. Photos of the IMP and the IBM PC are CC BY 2.0 and must be credited."
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "title": "Title",
+      "leadSeconds": 2,
+      "narration": [
+        "Every day, billions of people type a few words into a box.",
+        "Behind that box lies a thirty year war over who gets to answer."
+      ],
+      "visual": {
+        "template": "title",
+        "kicker": "A template demo",
+        "title": "The Search War",
+        "highlight": "War",
+        "subtitle": "How the web exploded, and who learned to organize it",
+        "cue": 1,
+        "image": {
+          "file": "content/images/web/earth-at-night.jpg",
+          "credit": "The Earth at night, NASA Earth Observatory. Public domain"
+        }
+      }
+    },
+    {
+      "id": "question",
+      "title": "The question",
+      "transition": "dip",
+      "narration": [
+        "Here is the question this film is about.",
+        "When nobody is in charge of the internet, who decides what you find?"
+      ],
+      "visual": {
+        "template": "kinetic",
+        "kicker": "The question",
+        "lines": [
+          {
+            "text": "When nobody is in charge,",
+            "cue": 0
+          },
+          {
+            "text": "who decides what you find?",
+            "cue": 1,
+            "highlight": "decides"
+          }
+        ]
+      }
+    },
+    {
+      "id": "eniac",
+      "title": "Before the web",
+      "narration": [
+        "Before any of this, a computer filled a whole room.",
+        "ENIAC, finished in nineteen forty six, used about eighteen thousand vacuum tubes."
+      ],
+      "visual": {
+        "template": "artifact",
+        "lines": [
+          "A computer",
+          "the size of a room"
+        ],
+        "year": "1946",
+        "block": "coral",
+        "cue": 0,
+        "specs": [
+          {
+            "text": "ENIAC: about 18,000 vacuum tubes",
+            "cue": 1
+          }
+        ],
+        "picture": {
+          "file": "content/images/web/eniac-1946.jpg",
+          "credit": "ENIAC, U.S. Army photo. Public domain"
+        }
+      }
+    },
+    {
+      "id": "growth",
+      "title": "From four computers",
+      "chapter": "Growth",
+      "narration": [
+        "In nineteen sixty nine, the whole thing was four computers.",
+        "By nineteen ninety five, sixteen million people were online.",
+        "Today it is more than five billion."
+      ],
+      "visual": {
+        "template": "network",
+        "kicker": "Exponential",
+        "heading": "From four computers to a planet",
+        "source": "ARPANET; Internet World Stats; ITU. Rounded",
+        "stages": [
+          {
+            "label": "Computers on the first network, end of 1969",
+            "value": 4,
+            "cue": 0
+          },
+          {
+            "label": "People online, 1995",
+            "value": 16000000,
+            "cue": 1
+          },
+          {
+            "label": "People online, 2023",
+            "value": 5400000000,
+            "cue": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "imp",
+      "title": "The first router",
+      "narration": [
+        "The machine that joined each early computer to the network was a grey cabinet.",
+        "It was called an interface message processor."
+      ],
+      "visual": {
+        "template": "artifact",
+        "lines": [
+          "The first",
+          "router"
+        ],
+        "year": "1969",
+        "block": "yellow",
+        "cue": 0,
+        "specs": [
+          {
+            "text": "BBN Interface Message Processor",
+            "cue": 1
+          }
+        ],
+        "picture": {
+          "file": "content/images/web/imp-1969.png",
+          "credit": "BBN IMP at UCLA, photo by Steve Jurvetson. CC BY 2.0",
+          "cutout": true
+        }
+      }
+    },
+    {
+      "id": "arpanet",
+      "title": "The early network",
+      "narration": [
+        "This is that early network, drawn as a map in nineteen seventy seven.",
+        "Dots for machines, lines for leased phone cables, and no search box anywhere."
+      ],
+      "visual": {
+        "template": "photo",
+        "slides": [
+          {
+            "image": {
+              "file": "content/images/web/arpanet-1977.png",
+              "credit": "ARPANET logical map, March 1977. Public domain"
+            },
+            "layout": "print",
+            "cue": 0,
+            "kicker": "ARPANET",
+            "year": "1977",
+            "caption": "A logical map of the network that grew into the internet."
+          }
+        ]
+      }
+    },
+    {
+      "id": "curve",
+      "title": "The curve",
+      "transition": "wipe",
+      "narration": [
+        "From sixteen million people to five billion in under thirty years.",
+        "It passed one billion in two thousand five.",
+        "On an ordinary scale, the curve is a hockey stick. Squash it onto a log scale, and every step is ten times more."
+      ],
+      "visual": {
+        "template": "line",
+        "kicker": "Growth",
+        "heading": "Slow, then all at once",
+        "unit": "People online",
+        "scale": "morph",
+        "morphCue": 2,
+        "source": "Internet World Stats, ITU. Rounded; 2015 and 2020 approximate",
+        "points": [
+          {
+            "x": 1995,
+            "value": 16000000
+          },
+          {
+            "x": 2000,
+            "value": 361000000
+          },
+          {
+            "x": 2005,
+            "value": 1018000000
+          },
+          {
+            "x": 2010,
+            "value": 1971000000
+          },
+          {
+            "x": 2015,
+            "value": 3200000000
+          },
+          {
+            "x": 2020,
+            "value": 4600000000
+          },
+          {
+            "x": 2023,
+            "value": 5400000000
+          }
+        ],
+        "notes": [
+          {
+            "x": 1995,
+            "label": "Sixteen million",
+            "cue": 0
+          },
+          {
+            "x": 2005,
+            "label": "One billion",
+            "cue": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "idea",
+      "title": "The idea",
+      "chapter": "The web",
+      "narration": [
+        "It began with an idea at a physics lab in Switzerland.",
+        "In nineteen eighty nine, Tim Berners-Lee proposed linking documents together with clickable links.",
+        "That idea became the World Wide Web."
+      ],
+      "visual": {
+        "template": "portrait",
+        "kicker": "CERN, 1989",
+        "name": "Tim Berners-Lee",
+        "mood": "idea",
+        "cue": 1,
+        "lines": [
+          {
+            "text": "A web of linked pages",
+            "cue": 1
+          }
+        ],
+        "head": {
+          "x": 0.36,
+          "y": 0.04
+        },
+        "picture": {
+          "file": "content/images/web/berners-lee.jpg",
+          "credit": "Tim Berners-Lee, photo by Silvio Tanaka. CC BY 2.0"
+        }
+      }
+    },
+    {
+      "id": "free",
+      "title": "Free for everyone",
+      "narration": [
+        "The web could have been a product with a price.",
+        "Instead, CERN released the technology royalty free in nineteen ninety three, and it spread everywhere."
+      ],
+      "visual": {
+        "template": "portrait",
+        "kicker": "April 1993",
+        "mood": "thinking",
+        "cue": 1,
+        "lines": [
+          {
+            "text": "Royalty free",
+            "cue": 1
+          }
+        ],
+        "head": {
+          "x": 0.36,
+          "y": 0.04
+        },
+        "picture": {
+          "file": "content/images/web/berners-lee.jpg",
+          "credit": "Tim Berners-Lee, photo by Silvio Tanaka. CC BY 2.0"
+        }
+      }
+    },
+    {
+      "id": "pc",
+      "title": "The desk computer",
+      "narration": [
+        "By nineteen eighty one, IBM was selling a computer for the desk.",
+        "It ran on an Intel eighty eighty eight chip, and offices and homes would soon follow."
+      ],
+      "visual": {
+        "template": "artifact",
+        "lines": [
+          "The IBM PC"
+        ],
+        "year": "1981",
+        "block": "blue",
+        "cue": 0,
+        "specs": [
+          {
+            "text": "Intel 8088 processor, 4.77 MHz",
+            "cue": 1
+          }
+        ],
+        "picture": {
+          "file": "content/images/web/ibm-pc-1981.png",
+          "credit": "IBM PC 5150, photo by Marcin Wichary. CC BY 2.0",
+          "cutout": true
+        }
+      }
+    },
+    {
+      "id": "places",
+      "title": "Where it grew",
+      "transition": "dip",
+      "narration": [
+        "From Geneva, the web spread west across the Atlantic.",
+        "Its next chapters would be written in California and Washington state."
+      ],
+      "visual": {
+        "template": "map",
+        "kicker": "Where the web grew",
+        "heading": "From Geneva to the west coast",
+        "look": "dusk",
+        "camera": [
+          {
+            "center": [
+              8,
+              46
+            ],
+            "zoom": 2.6
+          },
+          {
+            "center": [
+              -100,
+              42
+            ],
+            "zoom": 1.5,
+            "cue": 1,
+            "seconds": 3
+          }
+        ],
+        "marks": [
+          {
+            "kind": "pulse",
+            "at": [
+              6.1,
+              46.2
+            ],
+            "cue": 0
+          },
+          {
+            "kind": "pulse",
+            "at": [
+              -122.1,
+              37.4
+            ],
+            "cue": 1
+          }
+        ],
+        "places": [
+          {
+            "label": "Geneva",
+            "at": [
+              6.1,
+              46.2
+            ],
+            "cue": 0
+          },
+          {
+            "label": "Silicon Valley",
+            "at": [
+              -122.1,
+              37.4
+            ],
+            "cue": 1,
+            "side": "left"
+          },
+          {
+            "label": "Redmond",
+            "at": [
+              -122.1,
+              47.7
+            ],
+            "cue": 1,
+            "side": "left"
+          }
+        ]
+      }
+    },
+    {
+      "id": "browsers",
+      "title": "The browsers",
+      "chapter": "The wars",
+      "narration": [
+        "Then came the browsers.",
+        "Mosaic in nineteen ninety three. Netscape Navigator in ninety four. Microsoft's Internet Explorer in ninety five.",
+        "And a young company called Google, in nineteen ninety eight."
+      ],
+      "visual": {
+        "template": "timeline",
+        "kicker": "The browser years",
+        "heading": "Five years that changed the web",
+        "from": 1991,
+        "to": 1999,
+        "events": [
+          {
+            "year": 1991,
+            "title": "Web goes public",
+            "label": "The first website is opened to the world",
+            "cue": 0
+          },
+          {
+            "year": 1993,
+            "title": "Mosaic",
+            "label": "The first widely used graphical browser",
+            "cue": 1
+          },
+          {
+            "year": 1994,
+            "title": "Netscape Navigator",
+            "label": "A commercial browser takes over",
+            "cue": 1
+          },
+          {
+            "year": 1995,
+            "title": "Internet Explorer",
+            "label": "Microsoft joins the fight",
+            "cue": 1
+          },
+          {
+            "year": 1998,
+            "title": "Google",
+            "label": "A search engine from two students",
+            "cue": 2
+          }
+        ],
+        "period": {
+          "from": 1995,
+          "to": 1999,
+          "label": "The browser wars",
+          "cue": 1
+        }
+      }
+    },
+    {
+      "id": "race",
+      "title": "The browser war",
+      "transition": "wipe",
+      "narration": [
+        "In the browser wars, Netscape started far ahead.",
+        "But Microsoft put Explorer on every Windows desktop.",
+        "Within a few years, the leader was gone."
+      ],
+      "visual": {
+        "template": "race",
+        "kicker": "The browser wars",
+        "heading": "Who browsed the web",
+        "unit": "Share of web users, %",
+        "source": "ILLUSTRATIVE: rounded values, not measured data",
+        "steps": [
+          {
+            "label": "1995",
+            "cue": 0,
+            "values": [
+              {
+                "name": "Netscape",
+                "value": 80
+              },
+              {
+                "name": "Mosaic",
+                "value": 10
+              },
+              {
+                "name": "Internet Explorer",
+                "value": 4
+              },
+              {
+                "name": "Others",
+                "value": 6
+              }
+            ]
+          },
+          {
+            "label": "1998",
+            "cue": 1,
+            "values": [
+              {
+                "name": "Netscape",
+                "value": 48
+              },
+              {
+                "name": "Mosaic",
+                "value": 1
+              },
+              {
+                "name": "Internet Explorer",
+                "value": 46
+              },
+              {
+                "name": "Others",
+                "value": 5
+              }
+            ]
+          },
+          {
+            "label": "2002",
+            "cue": 2,
+            "values": [
+              {
+                "name": "Netscape",
+                "value": 4
+              },
+              {
+                "name": "Mosaic",
+                "value": 0
+              },
+              {
+                "name": "Internet Explorer",
+                "value": 93
+              },
+              {
+                "name": "Others",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "broken",
+      "title": "The other war",
+      "transition": "dip",
+      "narration": [
+        "While the browsers fought, a quieter problem was growing.",
+        "The web kept getting bigger, and finding anything on it was getting harder.",
+        "Someone had to sort it all out."
+      ],
+      "visual": {
+        "template": "unfold",
+        "kicker": "The other war",
+        "lines": [
+          "Finding things",
+          "got harder"
+        ],
+        "body": [
+          "The web kept growing",
+          "Lists could not keep up"
+        ],
+        "cue": 0
+      }
+    },
+    {
+      "id": "problem",
+      "title": "The search problem",
+      "narration": [
+        "Meanwhile, search engines had a problem.",
+        "They ranked pages by counting words, and spammers learned to game the count.",
+        "In nineteen ninety eight, two Stanford students, Larry Page and Sergey Brin, tried something different."
+      ],
+      "visual": {
+        "template": "statement",
+        "kicker": "Stanford",
+        "headline": "A different way to rank",
+        "figure": {
+          "value": "1998",
+          "label": "Google is founded",
+          "cue": 2
+        },
+        "details": [
+          {
+            "text": "Old way: count the words on a page",
+            "cue": 1
+          },
+          {
+            "text": "New way: count who links to it",
+            "cue": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "pagerank",
+      "title": "How ranking works",
+      "transition": "dip",
+      "narration": [
+        "Try the old way first.",
+        "Pages that repeat your words the most come first, and anyone can repeat words.",
+        "Now rank by links instead. A page that many others point to is probably worth reading.",
+        "That idea is called PageRank."
+      ],
+      "visual": {
+        "template": "search",
+        "kicker": "A question typed in 1998",
+        "query": "how do i find anything on the web",
+        "source": "Generic mock-up; not a real company's interface",
+        "results": [
+          {
+            "site": "example-index.net",
+            "title": "Cheap web pages, pages, pages, pages",
+            "snippet": "Ranked by how often the words repeat on the page",
+            "cue": 1
+          },
+          {
+            "site": "example-spam.com",
+            "title": "Web web web find web anything",
+            "snippet": "Anyone can repeat words",
+            "cue": 1
+          },
+          {
+            "site": "example-links.org",
+            "title": "The page everyone else links to",
+            "snippet": "Ranked by who points to it, not by what it says",
+            "cue": 2,
+            "highlight": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "count",
+      "title": "Five billion",
+      "chapter": "Today",
+      "narration": [
+        "Today, about five point four billion people are online.",
+        "That is roughly two out of every three people on Earth."
+      ],
+      "visual": {
+        "template": "counter",
+        "kicker": "2023",
+        "value": 5400,
+        "label": "million people online",
+        "perIcon": 100,
+        "iconLabel": "Each icon = 100 million people",
+        "cue": 0,
+        "source": "ITU, rounded",
+        "icon": "person"
+      }
+    },
+    {
+      "id": "cables",
+      "title": "Under the oceans",
+      "narration": [
+        "Almost all of that traffic crosses the oceans on undersea cables.",
+        "Every search is a short trip along them."
+      ],
+      "visual": {
+        "template": "globe",
+        "kicker": "Connections",
+        "heading": "Every search is a trip",
+        "source": "Illustrative routes",
+        "places": [
+          {
+            "label": "New York",
+            "lon": -74,
+            "lat": 40.7,
+            "cue": 0
+          },
+          {
+            "label": "London",
+            "lon": -0.1,
+            "lat": 51.5,
+            "cue": 0
+          },
+          {
+            "label": "Mumbai",
+            "lon": 72.9,
+            "lat": 19.1,
+            "cue": 1
+          },
+          {
+            "label": "Singapore",
+            "lon": 103.8,
+            "lat": 1.35,
+            "cue": 1
+          }
+        ],
+        "links": [
+          {
+            "from": 0,
+            "to": 1
+          },
+          {
+            "from": 1,
+            "to": 2
+          },
+          {
+            "from": 2,
+            "to": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "valley",
+      "title": "The answer machine",
+      "narration": [
+        "And the answers still come from a few places.",
+        "One company, based in a California valley, answers roughly nine of every ten searches."
+      ],
+      "visual": {
+        "template": "place",
+        "kicker": "Where the answers come from",
+        "label": "Silicon Valley",
+        "sub": "California, United States",
+        "cue": 1,
+        "focus": {
+          "x": 0.161,
+          "y": 0.294
+        },
+        "zoom": 3,
+        "picture": {
+          "file": "content/images/web/earth-at-night.jpg",
+          "credit": "The Earth at night, NASA Earth Observatory. Public domain"
+        }
+      }
+    },
+    {
+      "id": "answer",
+      "title": "So who decides?",
+      "transition": "dip",
+      "narration": [
+        "So who decides what you find?",
+        "Whoever ranks the web.",
+        "And that war is not over."
+      ],
+      "visual": {
+        "template": "kinetic",
+        "kicker": "The answer",
+        "lines": [
+          {
+            "text": "So who decides?",
+            "cue": 0
+          },
+          {
+            "text": "Whoever ranks the web.",
+            "cue": 1
+          },
+          {
+            "text": "And the war is not over.",
+            "cue": 2,
+            "highlight": "not over"
+          }
+        ]
+      }
+    },
+    {
+      "id": "outro",
+      "title": "End",
+      "leadSeconds": 1,
+      "narration": [],
+      "visual": {
+        "template": "outro",
+        "kicker": "Template demo",
+        "title": "The Search War",
+        "note": "Sample content: every figure to be verified before publishing"
+      }
+    }
+  ]
+}

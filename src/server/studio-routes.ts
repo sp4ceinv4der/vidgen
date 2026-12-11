@@ -11,6 +11,9 @@ import { libraryRelativePath, projectRelativePath, toAbsolute } from "../paths.t
 import { listMedia, mediaReference } from "../media/library.ts";
 import { rewriteCards } from "../planning/cards.ts";
 import { ideasSchema, publishingIdeas } from "../planning/ideas.ts";
+import { editorState, rebuildVideo, renderChanged } from "../planning/editor.ts";
+import { PARTS, packageSchema, packagesSchema, revisePackage, writePackages } from "../planning/packages.ts";
+import { approveThumbnailArt, estimateArt, generateThumbnailArt, listThumbnailArt, rejectThumbnailArt } from "../planning/thumbnail-art.ts";
 import {
   kitDescription,
   listThumbnails,
@@ -18,6 +21,8 @@ import {
   suggestThumbnails,
   thumbnailPictures,
   thumbnailSchema,
+  thumbnailCredits,
+  usesGeneratedArt,
 } from "../planning/publishing.ts";
 import type { Finding } from "../production/quality.ts";
 import { documentaryCost } from "../planning/cost.ts";
@@ -36,8 +41,9 @@ import {
   type PlanningDeps,
 } from "../planning/engine.ts";
 import type { SceneData } from "../planning/model.ts";
-import { produce } from "../planning/produce.ts";
+import { preparation, produce } from "../planning/produce.ts";
 import { getVideoSettings, setVideoSettings } from "../pricing/budget.ts";
+import { activeRenders } from "../production/resources.ts";
 import { PRODUCTION_JOB, productionStatus, startProduction, type OutputSettings } from "../production/pipeline.ts";
 import type { Script } from "../production/script.ts";
 import { imagesIn } from "../render/templates.ts";
@@ -48,10 +54,15 @@ import { versionsOf } from "../scriptwriting/editing.ts";
 import { priceOrNull } from "../services/llm.ts";
 import { narrate, SENTENCE_GAP_SECONDS } from "../tts/narration.ts";
 import { getProject, listProjects } from "../services/projects.ts";
+import { addOverlay, moveOverlay, OVERLAY_KINDS, removeOverlay } from "../planning/overlays.ts";
+import { buildPage } from "../render/page.ts";
+import { findScene } from "../planning/engine.ts";
 import {
   API,
   type KeyInfo,
+  type EditorInfo,
   type OwnClip,
+  type PackagingInfo,
   type ProductionInfo,
   type ProjectFiles,
   type SceneInfo,
@@ -86,6 +97,15 @@ const outputBody = z.object({
 });
 
 const fileUrl = (relativePath: string) => `/files/${relativePath}`;
+
+const MARKS = { highlight: "жовте виділення", ring: "червоне коло", arrow: "стрілка", pulse: "пульсуюча мітка" } as const;
+function overlayText(overlay: NonNullable<SceneData["overlay"]>): string {
+  if (overlay.template === "stat") return `${overlay.figure}: ${overlay.caption}`;
+  if (overlay.template === "callout") return overlay.title;
+  if (overlay.template === "logo") return overlay.name ? `картинка — ${overlay.name}` : "власна картинка";
+  const kind = overlay.template === "trace" ? "оранжевий контур" : MARKS[overlay.style];
+  return overlay.title ? `${kind} — ${overlay.title}` : kind;
+}
 
 export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): void {
   const { llm, production, generation } = planning;
@@ -162,7 +182,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     if (!data.ai) return null;
     const state = data.ai.generationId ? clipState(planning, data.ai.generationId) : undefined;
     const replacement = Boolean(data.ai.replace);
-    const base = { prompt: data.ai.prompt, replacement, url: null, error: null, costMicros: null };
+    const base = { prompt: data.ai.prompt, replacement, image: data.ai.image ? fileUrl(data.ai.image) : null, url: null, error: null, costMicros: null };
     if (!state) return { ...base, status: "suggested" };
     const { generation: g, file, status, error } = state;
     return {
@@ -227,6 +247,9 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
                 score: c.score,
                 credit: c.credit,
               })),
+              overlay: data.overlay
+                ? { template: data.overlay.template, text: overlayText(data.overlay) }
+                : null,
               query: (data.footage?.queries[0] ?? data.title).slice(0, 100),
               clip: clipOf(data),
             })),
@@ -291,8 +314,55 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     return {};
   });
 
-  server.post(`${API}/projects/:id/scenes/:key/replace`, async (request) => {
-    await replaceWithClip(...at(request.params));
+  // Writes a new prompt. The owner may say what it should do and give an example picture, which
+  // the video starts from; both are optional.
+  server.post(`${API}/projects/:id/scenes/:key/replace`, { bodyLimit: 16 * 1024 * 1024 }, async (request) => {
+    const wishes = z
+      .object({
+        instructions: z.string().max(1500).optional(),
+        image: z.union([z.literal("remove"), z.object({ mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().min(1) })]).optional(),
+      })
+      .parse(request.body ?? {});
+    const [planning, id, key] = at(request.params);
+    await replaceWithClip(planning, id, key, wishes);
+    return {};
+  });
+
+  // The system chooses the animation; the owner can ask again or remove it.
+  server.post(`${API}/projects/:id/scenes/:key/overlay`, { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
+    const choice = z
+      .object({ picture: z.object({ data: z.string().min(1), name: z.string().max(40).optional() }).optional(), kind: z.enum(OVERLAY_KINDS).optional(), corner: z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]).optional() })
+      .parse(request.body ?? {});
+    const [planning, id, key] = at(request.params);
+    await addOverlay(planning, id, key, choice);
+    return {};
+  });
+  server.put(`${API}/projects/:id/scenes/:key/overlay`, async (request) => {
+    const { corner } = z.object({ corner: z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]) }).parse(request.body);
+    moveOverlay(...at(request.params), corner);
+    return {};
+  });
+  // The animation alone on a transparent page, driven by the video the browser plays under it.
+  // Sentence times are spread over the scene by length; production uses the measured narration.
+  server.get(`${API}/projects/:id/scenes/:key/overlay-preview`, async (request, reply) => {
+    const { scene } = findScene(...at(request.params));
+    const overlay = scene.data.overlay;
+    if (!overlay) return reply.code(404).send({ message: "This scene has no animation" });
+    const seconds = scene.data.seconds ?? 8;
+    const total = scene.data.sentences.reduce((sum, sentence) => sum + sentence.length, 0) || 1;
+    let at0 = 0;
+    const cues: Record<number, number> = {};
+    scene.data.sentences.forEach((sentence, index) => {
+      cues[index] = (at0 / total) * seconds;
+      at0 += sentence.length;
+    });
+    const html = buildPage({ visual: overlay, cues, frames: Math.round(seconds * 30), fps: 30, width: 1920, height: 1080 }, dataDir)
+      .replace("</head>", "<style>html,body,#stage{background:transparent!important}</style></head>")
+      .replace("</body>", '<script>var built=document.fonts.ready.then(()=>window.ready());addEventListener("message",e=>{if(e.data&&typeof e.data.t==="number")built.then(()=>window.seek(e.data.t))})</script></body>');
+    return reply.type("text/html").send(html);
+  });
+  server.delete(`${API}/projects/:id/scenes/:key/overlay`, async (request) => {
+    removeOverlay(...at(request.params));
     return {};
   });
 
@@ -343,6 +413,107 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     return (job.payload as Payload).script;
   }
 
+  const packagesFile = (projectId: string) =>
+    toAbsolute(dataDir, projectRelativePath(projectId, "reports", "packages.json"));
+  const savedPackages = (projectId: string) =>
+    existsSync(packagesFile(projectId)) ? packagesSchema.parse(JSON.parse(readFileSync(packagesFile(projectId), "utf8"))).packages : [];
+  const xaiKey = () => llm.credentials.get("xai", "XAI_API_KEY");
+  const artDeps = () => ({ db, dataDir, prices: llm.prices, apiKey: xaiKey });
+
+  server.get(`${API}/projects/:id/packaging`, async (request): Promise<PackagingInfo> => {
+    const { id } = project(request.params);
+    return {
+      produced: productionJobsOf().some((j) => (j.payload as Payload).projectId === id),
+      packages: savedPackages(id),
+      art: listThumbnailArt(dataDir, id).map((c) => ({ name: c.name, slot: c.slot, url: fileUrl(c.relativePath) })),
+      pictureMicros: estimateArt(llm.prices, 1) ?? null,
+      xaiReady: Boolean(xaiKey()),
+    };
+  });
+
+  server.post(`${API}/projects/:id/packages`, async (request) => {
+    const { id } = project(request.params);
+    const packages = await writePackages(llm, id, producedScript(id), savedPackages(id));
+    savePackages(id, packages);
+    return {};
+  });
+
+  const savePackages = (projectId: string, packages: unknown[]) => {
+    mkdirSync(path.dirname(packagesFile(projectId)), { recursive: true });
+    writeFileSync(packagesFile(projectId), JSON.stringify({ packages }, null, 2));
+  };
+  const slotParams = z.object({ id: z.string(), slot: z.coerce.number().int().min(1).max(9) });
+  const packageAt = (params: unknown) => {
+    const { id, slot } = slotParams.parse(params);
+    const packages = savedPackages(id);
+    const current = packages[slot - 1];
+    if (!current) throw new Error("There is no such combination");
+    return { id: project({ id }).id, slot, packages, current };
+  };
+
+  // The owner's own edits to a combination.
+  server.post(`${API}/projects/:id/packages/:slot`, async (request) => {
+    const { id, slot, packages, current } = packageAt(request.params);
+    const changes = packageSchema.partial().parse(request.body);
+    const next = { ...current, ...changes };
+    const words = next.words.trim().split(/\s+/).filter(Boolean).length;
+    if (!next.title.trim() || next.title.length > 100) throw new Error("Write a title of up to 100 characters");
+    if (words < 2 || words > 5 || next.words.length > 40) throw new Error("Thumbnail words must be 2 to 5 words");
+    if (next.subject.trim().length < 3) throw new Error("Describe the picture");
+    packages[slot - 1] = { ...next, title: next.title.trim(), words: next.words.trim() };
+    savePackages(id, packages);
+    return {};
+  });
+
+  server.post(`${API}/projects/:id/packages/:slot/revise`, async (request) => {
+    const { id, slot, packages, current } = packageAt(request.params);
+    const body = z.object({ instruction: z.string().trim().min(3).max(500), part: z.enum(PARTS) }).parse(request.body);
+    packages[slot - 1] = await revisePackage(llm, id, producedScript(id), current, body.instruction, body.part);
+    savePackages(id, packages);
+    return {};
+  });
+
+  // Paid: the interface asks the owner to confirm the cost before calling this.
+  server.post(`${API}/projects/:id/thumbnail-art`, async (request) => {
+    const { id } = project(request.params);
+    const body = z
+      .object({ subject: z.string().trim().min(3).max(1200), count: z.number().int().min(1).max(4).default(1), slot: z.number().int().min(0).max(9).default(0) })
+      .parse(request.body);
+    await generateThumbnailArt(artDeps(), id, body.subject, body.count, body.slot);
+    return {};
+  });
+  // Approving a picture adds it to the library and redraws the thumbnail of its combination on it.
+  server.post(`${API}/projects/:id/thumbnail-art/approve`, async (request) => {
+    const { id } = project(request.params);
+    const body = z.object({ name: z.string() }).parse(request.body);
+    const slot = listThumbnailArt(dataDir, id).find((c) => c.name === body.name)?.slot ?? 0;
+    const pack = savedPackages(id)[slot - 1];
+    const item = await approveThumbnailArt(artDeps(), id, body.name, pack?.subject ?? "");
+    const source = mediaReference(item);
+    if (pack) {
+      const drawn = listThumbnails({ db, dataDir }, id).find((x) => x.slot === slot)?.settings;
+      await saveThumbnail(
+        { db, dataDir },
+        id,
+        producedScript(id),
+        thumbnailSchema.parse({
+          slot,
+          source,
+          words: drawn?.words ?? pack.words,
+          layout: drawn?.layout ?? (pack.number ? "number" : "words"),
+          number: drawn?.number ?? pack.number,
+          ...(drawn && { focus: drawn.focus }),
+        }),
+      );
+    }
+    return { source, slot };
+  });
+  server.post(`${API}/projects/:id/thumbnail-art/reject`, async (request) => {
+    const { id } = project(request.params);
+    await rejectThumbnailArt(dataDir, id, z.object({ name: z.string() }).parse(request.body).name);
+    return {};
+  });
+
   server.post(`${API}/projects/:id/thumbnail`, async (request) => {
     const { id } = project(request.params);
     await saveThumbnail({ db, dataDir }, id, producedScript(id), thumbnailSchema.parse(request.body));
@@ -387,13 +558,24 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
           narrated: status?.narrated ?? 0,
           rendered: status?.rendered ?? 0,
           segments: status?.video ? script.scenes.length : (status?.segments ?? 0),
+          scenes: status?.perScene ?? [],
+          active: activeRenders()
+            .filter((r) => script.scenes.some((x) => x.id === r.sceneId))
+            .map((r) => {
+              const fraction = Math.min(0.99, r.bytes / r.expectedBytes);
+              const elapsed = (Date.now() - r.startedAt) / 1000;
+              return {
+                sceneId: r.sceneId, frames: r.frames, startedAt: r.startedAt, grewAt: r.grewAt, fraction,
+                remainingSeconds: fraction > 0.03 ? Math.round((elapsed / fraction) * (1 - fraction)) : null,
+              };
+            }),
           videoUrl: video ? fileUrl(video) : null,
           descriptionUrl: description && existsSync(toAbsolute(dataDir, description)) ? fileUrl(description) : null,
           quality: (render?.config as { quality?: Finding[] } | undefined)?.quality ?? [],
           ideas,
           kitDescription:
             ideas && description && existsSync(toAbsolute(dataDir, description))
-              ? kitDescription(ideas, readFileSync(toAbsolute(dataDir, description), "utf8"))
+              ? kitDescription(ideas, readFileSync(toAbsolute(dataDir, description), "utf8"), usesGeneratedArt({ db, dataDir }, projectId), thumbnailCredits({ db, dataDir }, projectId, producedScript(projectId)))
               : null,
           thumbnails: listThumbnails({ db, dataDir }, projectId).map((x) => ({
             slot: x.slot,
@@ -408,6 +590,36 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
       });
   });
 
+  // The video editor.
+  server.get(`${API}/projects/:id/editor`, async (request): Promise<EditorInfo> => {
+    const state = editorState(planning, project(request.params).id);
+    const url = (file: string | null) => (file ? fileUrl(file) : null);
+    return {
+      status: state.status,
+      error: state.error,
+      planError: state.planError,
+      building: state.building,
+      output: state.output,
+      videoUrl: url(state.videoFile),
+      transitionSeconds: state.transitionSeconds,
+      scenes: state.scenes.map(({ narrationFile, clipFile, edit, ...scene }) => ({
+        ...scene,
+        narrationUrl: url(narrationFile),
+        clipUrl: url(clipFile),
+        edit: edit && { state: edit.state, clipUrl: url(edit.clipFile), error: edit.error },
+      })),
+    };
+  });
+  server.post(`${API}/projects/:id/editor/render`, async (request) => {
+    const body = z.object({ keys: z.array(z.string()).optional() }).parse(request.body ?? {});
+    return { queued: await renderChanged(planning, project(request.params).id, body.keys) };
+  });
+  server.post(`${API}/projects/:id/editor/rebuild`, async (request) => {
+    const job = await rebuildVideo(planning, project(request.params).id);
+    return { jobId: job.id };
+  });
+
+  server.get(`${API}/projects/:id/produce-progress`, async (request) => preparation(project(request.params).id) ?? null);
   server.post(`${API}/projects/:id/produce`, async (request) => {
     const { music, ...output } = outputBody.parse(request.body ?? {});
     const job = await produce(planning, project(request.params).id, output, music);

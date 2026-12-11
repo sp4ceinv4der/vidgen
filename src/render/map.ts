@@ -46,6 +46,33 @@ function near(visual: MapVisual) {
   };
 }
 
+/** Names the model and owners tend to use, mapped to the Natural Earth spelling. */
+const ALIASES: Record<string, string> = {
+  "united states": "United States of America",
+  usa: "United States of America",
+  us: "United States of America",
+  "u.s.": "United States of America",
+  america: "United States of America",
+  uk: "United Kingdom",
+  "great britain": "United Kingdom",
+  britain: "United Kingdom",
+  uae: "United Arab Emirates",
+  "czech republic": "Czechia",
+  "south korea": "South Korea",
+  "republic of korea": "South Korea",
+  "democratic republic of the congo": "Dem. Rep. Congo",
+  "drc": "Dem. Rep. Congo",
+  "bosnia and herzegovina": "Bosnia and Herz.",
+  "dominican republic": "Dominican Rep.",
+  "central african republic": "Central African Rep.",
+  "ivory coast": "Côte d'Ivoire",
+  eswatini: "eSwatini",
+  swaziland: "eSwatini",
+  turkiye: "Turkey",
+  "türkiye": "Turkey",
+  burma: "Myanmar",
+};
+
 export function mapData(visual: MapVisual) {
   const [landFile, countriesFile] = files(visual.detail) as [string, string];
   const landTopology = require(landFile) as Land;
@@ -57,7 +84,7 @@ export function mapData(visual: MapVisual) {
     land: { type: "FeatureCollection", features: visual.detail === "10m" ? all.filter(near(visual)) : all },
     borders: mesh(countryTopology, countryTopology.objects.countries, (a, b) => a !== b),
     highlights: visual.countries.map(({ name }) => {
-      const country = countries.find((c) => c.properties.name === name);
+      const country = countries.find((c) => c.properties.name === (ALIASES[name.trim().toLowerCase()] ?? name));
       if (!country) throw new Error(`Unknown country "${name}"; use Natural Earth names such as "Egypt"`);
       return country;
     }),
@@ -92,3 +119,15 @@ export function mapSources(detail: string): Buffer[] {
     ...files(detail).map((file) => readFileSync(require.resolve(file))),
   ];
 }
+
+/** Outlines of the continents and islands (110 m detail) as [lon, lat] rings, for the globe templates. */
+export function landRings(): [number, number][][] {
+  const topology = require("world-atlas/land-110m.json") as Land;
+  const round = (v: number) => Math.round(v * 10) / 10;
+  return polygons(feature(topology, topology.objects.land).features).map((polygon) =>
+    (polygon.geometry.coordinates[0] as Position[]).map(([lon, lat]) => [round(lon!), round(lat!)] as [number, number]),
+  );
+}
+
+/** The bytes the globe templates are drawn from, for the render cache. */
+export const landSource = () => readFileSync(require.resolve("world-atlas/land-110m.json"));

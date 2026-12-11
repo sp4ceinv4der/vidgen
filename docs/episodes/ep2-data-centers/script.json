@@ -1,0 +1,682 @@
+{
+  "title": "There Is No Cloud",
+  "summary": "On the hottest day in British history, the cooling systems of two cloud giants failed in London. The documentary follows one click into the buildings behind the internet: where they came from, what is inside, why heat is their enemy, how the cloud really works, and why AI is forcing the biggest build-out yet.",
+  "topic": "Where does the internet actually live? The data centers, power and cooling behind every click, from the 1950s to the AI build-out",
+  "facts": [
+    {
+      "id": "F1",
+      "kind": "fact",
+      "statement": "On 19 July 2022 a cooling failure took part of Google's and Oracle's London capacity offline; Google's report cited the simultaneous failure of multiple redundant cooling systems and a partial loss of capacity in that zone, with VM terminations for some customers.",
+      "source": "https://www.datacenterdynamics.com/en/news/googles-london-data-center-outage-during-heatwave-caused-by-simultaneous-failure-of-multiple-redundant-cooling-systems",
+      "also": "https://www.theregister.com/2022/08/01/google_london_outage_incident_report/ ; https://www.bloomberg.com/news/articles/2022-07-19/google-oracle-data-centers-knocked-offline-by-london-heat"
+    },
+    {
+      "id": "F2",
+      "kind": "fact",
+      "statement": "19 July 2022 set the UK's temperature record: about 40.2 to 40.3 degrees Celsius (sources differ by 0.1).",
+      "source": "https://www.theregister.com/2022/07/19/google_oracle_cloud/"
+    },
+    {
+      "id": "F3",
+      "kind": "estimate",
+      "statement": "IEA: data centres used about 415 TWh of electricity in 2024, about 1.5% of global electricity consumption, after growing about 12% a year over the previous five years.",
+      "source": "https://www.iea.org/reports/energy-and-ai/energy-demand-from-ai"
+    },
+    {
+      "id": "F4",
+      "kind": "estimate",
+      "statement": "IEA update: data centre electricity demand grew 17% in 2025 (global electricity demand: 3%); about 485 TWh in 2025; projected to roughly double to about 950 TWh by 2030, around 3% of global demand. The 2030 figure is a projection.",
+      "source": "https://www.iea.org/news/data-centre-electricity-use-surged-in-2025-even-with-tightening-bottlenecks-driving-a-scramble-for-solutions"
+    },
+    {
+      "id": "F5",
+      "kind": "estimate",
+      "statement": "Berkeley Lab (2024 report, December 2024): US data center electricity use rose from 58 TWh in 2014 to 176 TWh in 2023. Its projections for later years span a wide range of scenarios. A June 2026 update exists and must be read before publishing.",
+      "source": "https://eta-publications.lbl.gov/publications/2024-lbnl-data-center-energy-usage-report"
+    },
+    {
+      "id": "F6",
+      "kind": "fact",
+      "statement": "The 1950s SAGE air-defence computer (AN/FSQ-7, built by IBM) used about 49,000 vacuum tubes, weighed roughly 250 to 275 tons and drew up to about 3 megawatts; each site ran two computers with one on hot standby; the building had industrial air conditioning.",
+      "source": "https://www.ibm.com/history/sage",
+      "also": "https://www.wikipedia.com/wiki/FSQ-7"
+    },
+    {
+      "id": "F7",
+      "kind": "fact",
+      "statement": "MAE-East, an early internet exchange, began in 1992 in the Washington area and spread to Northern Virginia; Equinix built its first data center in Ashburn in 1998.",
+      "source": "https://www.datacenterknowledge.com/networking/ashburn-s-fiber-fueled-data-center-boom",
+      "also": "https://www.loudoun.gov/6408/Data-Centers-The-Loudoun-Story"
+    },
+    {
+      "id": "F8",
+      "kind": "fact",
+      "statement": "Exodus Communications, a major web-hosting company of the dot-com boom, filed for Chapter 11 bankruptcy in late 2001.",
+      "source": "https://en.wikipedia.org/wiki/Exodus_Communications"
+    },
+    {
+      "id": "F9",
+      "kind": "fact",
+      "statement": "Google's first owned and operated data center, The Dalles, Oregon, opened in 2006. Amazon Web Services launched publicly on 14 March 2006 with S3; EC2 followed months later.",
+      "source": "https://blog.google/innovation-and-ai/infrastructure-and-cloud/global-network/the-dalles-data-center-20-years/",
+      "also": "https://aws.amazon.com/about-aws/our-origins/"
+    },
+    {
+      "id": "F10",
+      "kind": "fact",
+      "statement": "Google reports a fleet-wide average PUE of 1.09 for 2024 (its own figure). Uptime Institute's 2025 survey puts the industry average near 1.54 (secondary summary; confirm in the report). PUE = total facility energy divided by IT equipment energy.",
+      "source": "https://www.datacenters.google/efficiency",
+      "also": "https://datacenter.uptimeinstitute.com/rs/711-RIA-145/images/2025.Annual.Survey.Report.pdf"
+    },
+    {
+      "id": "F11",
+      "kind": "fact",
+      "statement": "Uptime Institute 2025: average server rack about 7.5 kW (excluding purpose-built high-density sites). Nvidia specifies its liquid-cooled GB200 NVL72 rack at about 120 kW. A single product is compared with a survey average.",
+      "source": "https://blogs.nvidia.com/blog/blackwell-platform-water-efficiency-liquid-cooling/",
+      "also": "https://datacenter.uptimeinstitute.com/rs/711-RIA-145/images/2025.Annual.Survey.Report.pdf"
+    },
+    {
+      "id": "F12",
+      "kind": "fact",
+      "statement": "On 4 October 2021 Facebook, Instagram and WhatsApp were down for about six hours. Facebook said a command issued during routine maintenance, meant to assess backbone capacity, disconnected its data centers from each other; its DNS servers then became unreachable. Reports said internal tools were also affected, slowing recovery.",
+      "source": "https://engineering.fb.com/2021/10/05/networking-traffic/outage_details/",
+      "also": "https://blog.cloudflare.com/october-2021-facebook-outage"
+    },
+    {
+      "id": "F13",
+      "kind": "fact",
+      "statement": "AWS post-event summary: from 11:48 PM PDT on 19 October to 2:20 PM PDT on 20 October 2025 (about 14.5 hours) in US-EAST-1; a latent race condition in DynamoDB's DNS management left an empty DNS record for the regional endpoint, which automation could not repair; EC2 and load balancers were affected afterwards.",
+      "source": "https://aws.amazon.com/message/101925"
+    },
+    {
+      "id": "F14",
+      "kind": "fact",
+      "statement": "On 28 February 2017 a mistyped command during debugging of the S3 billing system removed more servers than intended in US-EAST-1 (Northern Virginia), taking down two S3 subsystems; restart took long because they had not been fully restarted in years.",
+      "source": "https://aws.amazon.com/message/41926"
+    },
+    {
+      "id": "F15",
+      "kind": "fact",
+      "statement": "On the night of 10 March 2021 a fire destroyed OVHcloud's SBG2 data center in Strasbourg and part of SBG1. Firefighters found UPS systems burning; the cause had not been officially confirmed in the sources found. Some customers' backups were in the same building or campus.",
+      "source": "https://www.datacenterdynamics.com/en/news/ovh-fire-octave-klaba-says-ups-systems-were-ablaze",
+      "also": "https://www.theregister.com/2021/03/12/ovh_restoration_roadmap/"
+    },
+    {
+      "id": "F16",
+      "kind": "estimate",
+      "statement": "Synergy Research counted 1,360 operational hyperscale data centers at the end of 2025, 580 of them in the US. Other outlets cite different totals (different dates and definitions).",
+      "source": "https://www.srgresearch.com/articles/hyperscale-operators-to-account-for-67-of-all-data-center-capacity-by-2031"
+    },
+    {
+      "id": "F17",
+      "kind": "disputed",
+      "statement": "The claim that 70% of the world's internet traffic flows through Northern Virginia is not supported: TeleGeography notes only about 23% of the world's international internet capacity connects to the US, and 'share of traffic' is hard to define.",
+      "source": "https://blog.telegeography.com/does-70-of-the-worlds-internet-traffic-flow-through-virginia",
+      "also": "https://cardinalnews.org/2025/07/29/the-famous-claim-that-70-of-the-worlds-internet-traffic-goes-through-northern-virginia-is-wrong/"
+    },
+    {
+      "id": "F18",
+      "kind": "fact",
+      "statement": "The MAREA and BRUSA subsea cables land at a Virginia Beach cable landing station operated by Telxius, roughly 220 to 230 miles from the Ashburn data center area.",
+      "source": "https://www.datacenterfrontier.com/featured/article/11430309/cable-to-cloud-new-data-flows-raise-hopes-in-virginia-beach"
+    },
+    {
+      "id": "F19",
+      "kind": "estimate",
+      "statement": "IEA: capital expenditure of five large technology companies exceeded $400 billion in 2025 and was projected to rise a further 75% in 2026.",
+      "source": "https://www.iea.org/news/data-centre-electricity-use-surged-in-2025-even-with-tightening-bottlenecks-driving-a-scramble-for-solutions"
+    },
+    {
+      "id": "F20",
+      "kind": "disputed",
+      "statement": "OpenAI/Oracle/Crusoe's Abilene, Texas campus is planned at 1.2 gigawatts in eight buildings. How much was running is disputed: Epoch AI estimated about 0.3 GW in April 2026; a March 2026 Register report said about 200 MW had been powered on.",
+      "source": "https://epoch.ai/blog/openai-stargate-where-the-us-sites-stand",
+      "also": "https://www.theregister.com/2026/03/27/microsoft_ai_crusoe/"
+    },
+    {
+      "id": "F21",
+      "kind": "estimate",
+      "statement": "Inference (using trained models) is likely to be the larger share of AI electricity demand, and forecasts see it overtaking training around 2027 to 2029; companies rarely publish training energy, so shares are estimates, not measurements.",
+      "source": "https://ourworldindata.org/how-much-energy-do-data-centers-and-artificial-intelligence-use",
+      "also": "https://www.mckinsey.com/featured-insights/week-in-charts/the-future-of-ai-workloads"
+    },
+    {
+      "id": "F22",
+      "kind": "fact",
+      "statement": "Backup power: UPS batteries bridge minutes until generators start; generators are the long-term backup, typically days.",
+      "source": "https://www.techtarget.com/searchdatacenter/tip/Data-center-backup-power-systems-standards-to-address-downtime"
+    },
+    {
+      "id": "F23",
+      "kind": "fact",
+      "statement": "Cables carry nearly all intercontinental internet traffic (already established in the previous episode; source cited there).",
+      "source": "https://doi.org/10.1007/s00445-025-01832-1"
+    },
+    {
+      "id": "F24",
+      "kind": "fact",
+      "statement": "Cloud providers organise capacity into regions made of several isolated availability zones, each one or more data centers.",
+      "source": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html"
+    },
+    {
+      "id": "F25",
+      "kind": "fact",
+      "statement": "The first web server was a NeXT computer at CERN, 1990, carrying a handwritten label telling people not to power it down.",
+      "source": "https://home.cern/science/computing/birth-web/short-history-web"
+    },
+    {
+      "id": "F26",
+      "kind": "interpretation",
+      "statement": "Redundancy protects against independent failures; heat, shared software and shared configuration can hit every copy at once.",
+      "source": "https://www.datacenterdynamics.com/en/news/googles-london-data-center-outage-during-heatwave-caused-by-simultaneous-failure-of-multiple-redundant-cooling-systems"
+    },
+    {
+      "id": "F27",
+      "kind": "fact",
+      "statement": "Physics: essentially all electrical power a computer draws leaves the building as heat. General principle, no single source.",
+      "source": "https://www.iea.org/reports/energy-and-ai/energy-demand-from-ai"
+    },
+    {
+      "id": "F28",
+      "kind": "estimate",
+      "statement": "Synergy Research: at the end of 2025 Texas and the Midwest held 33% of operational US hyperscale capacity, but 53% of the new capacity in its pipeline.",
+      "source": "https://www.srgresearch.com/articles/focus-of-us-hyperscale-investment-shifts-dramatically-inland"
+    },
+    {
+      "id": "F29",
+      "kind": "estimate",
+      "statement": "Gartner forecast: AI-optimized servers consumed about 95 TWh worldwide in 2025 and would draw about 175 TWh in 2026. A forecast, not a measurement.",
+      "source": "https://www.tomshardware.com/tech-industry/artificial-intelligence/ai-servers-will-consume-more-power-than-conventional-data-center-hardware-by-2027-gartner-forecasts"
+    }
+  ],
+  "chapters": [
+    {
+      "title": "The Cloud Overheated",
+      "notes": "Hook (opening C). Open on a London street thermometer, then an anonymous grey building. Keep the incident exact: partial capacity, some customers, one afternoon. Do not claim 'the internet went down'.",
+      "paragraphs": [
+        {
+          "text": "On the nineteenth of July, 2022, London reached about 40 degrees Celsius. It was the hottest day Britain has ever recorded.",
+          "facts": [
+            "F2"
+          ]
+        },
+        {
+          "text": "And somewhere in the city, inside buildings most Londoners could not point to on a map, the machines began to fail.",
+          "facts": []
+        },
+        {
+          "text": "Google and Oracle both reported that cooling problems in their London data centers took part of their capacity offline. Google said several redundant cooling systems failed at the same time. For some customers, servers simply stopped.",
+          "facts": [
+            "F1"
+          ]
+        },
+        {
+          "text": "The word for those servers is virtual. Virtual machines, in the cloud. But nothing evaporated that day. A room got too hot.",
+          "facts": [
+            "F1"
+          ]
+        },
+        {
+          "text": "You use buildings like this every day. Every video you stream, every message you send, every photo you back up, every question you ask an AI assistant, is stored or computed inside one.",
+          "facts": []
+        },
+        {
+          "text": "And almost nobody can tell you where they are.",
+          "facts": []
+        },
+        {
+          "text": "So here is the question. Where does the internet actually live? What is inside those buildings? Why do they overheat? And why is the world now racing to build far more of them?",
+          "facts": []
+        },
+        {
+          "text": "Underneath your screen there is an industry of concrete, copper, diesel generators and chilled water. This is the story of the building behind the click.",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "Follow a Click",
+      "notes": "Visual journey of one request: phone, router, network, cable, building. Three jobs: moving, storing, processing. Debunk the Virginia 70% claim fairly. Previous episode is mentioned in one sentence only; the chapter must work for a newcomer.",
+      "paragraphs": [
+        {
+          "text": "Let's follow one ordinary action. You press play on a video.",
+          "facts": []
+        },
+        {
+          "text": "Your phone sends a short request to your router. Your router hands it to your internet provider. From there it is passed from network to network, like a parcel changing trucks, until it reaches the place that holds the video.",
+          "facts": []
+        },
+        {
+          "text": "If that place is on another continent, the request goes under the sea. Cables on the ocean floor carry nearly all intercontinental traffic. They are the roads of the internet.",
+          "facts": [
+            "F23"
+          ]
+        },
+        {
+          "text": "But roads have to lead somewhere. And there are really three different jobs here.",
+          "facts": []
+        },
+        {
+          "text": "Moving data is the job of the networks and cables. Storing data is a second job. Processing it, which means doing calculations, is a third. A data center is where the last two happen, wired into the first.",
+          "facts": []
+        },
+        {
+          "text": "When you press play, one machine checks who you are. Another finds the video file. Another sends it to you in pieces, at a quality your connection can handle. Often a copy is already stored close to your city, so the request never crosses an ocean at all.",
+          "facts": []
+        },
+        {
+          "text": "Now, you may have heard that seventy percent of the world's internet traffic flows through northern Virginia. It is one of the internet's favorite statistics, and it does not hold up. TeleGeography found that only about 23 percent of the world's international internet capacity connects to the United States at all.",
+          "facts": [
+            "F17"
+          ]
+        },
+        {
+          "text": "But the legend points at something real. Loudoun County, Virginia, describes itself as home to the highest concentration of data centers in the world. And the cables are close. The MAREA and BRUSA cables come ashore at Virginia Beach, a couple of hundred miles from the data centers around Ashburn.",
+          "facts": [
+            "F17",
+            "F18"
+          ]
+        },
+        {
+          "text": "So the click has arrived. But why there? And where did buildings like this come from?",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "Before the Cloud",
+      "notes": "History in four beats: SAGE, the first web server, MAE-East and Equinix, the dot-com boom and bust, 2006. Use real archival images only (ENIAC, SAGE, CERN, Equinix history); any Grok image is an illustration and must be disclosed.",
+      "paragraphs": [
+        {
+          "text": "The story starts long before the web, with a computer so big that it needed a building.",
+          "facts": []
+        },
+        {
+          "text": "In the 1950s, the United States built an air defense network called SAGE. Each site ran a machine with about 49,000 vacuum tubes. It weighed more than 200 tons and could draw up to three megawatts of power.",
+          "facts": [
+            "F6"
+          ]
+        },
+        {
+          "text": "All those tubes made heat, so the building came with industrial air conditioning. And every site had two computers, one working and one on hot standby, in case the first failed.",
+          "facts": [
+            "F6"
+          ]
+        },
+        {
+          "text": "Power, cooling, and a backup for everything. Seventy years ago, the three obsessions of every modern data center were already there.",
+          "facts": [
+            "F6"
+          ]
+        },
+        {
+          "text": "For decades after that, important computers lived in protected rooms inside the organizations that owned them. Computers shrank. The need for a safe room with steady power and cold air did not.",
+          "facts": []
+        },
+        {
+          "text": "In 1990, the first web server was a single NeXT computer at CERN, in Switzerland. Somebody stuck a handwritten label on it, telling people not to switch it off.",
+          "facts": [
+            "F25"
+          ]
+        },
+        {
+          "text": "That was the entire infrastructure of the web. A label.",
+          "facts": [
+            "F25"
+          ]
+        },
+        {
+          "text": "Then the web exploded, and a single room stopped being enough. In 1992, networks began swapping traffic at an exchange called MAE-East near Washington, which later spread into Northern Virginia. In 1998, a company called Equinix opened a data center in Ashburn, a neutral building where rival networks could plug into each other.",
+          "facts": [
+            "F7"
+          ]
+        },
+        {
+          "text": "Companies like Exodus Communications rented out space and bandwidth to anyone who wanted a website. Then the dot-com bubble burst, and Exodus filed for bankruptcy in 2001.",
+          "facts": [
+            "F8"
+          ]
+        },
+        {
+          "text": "The buildings did not disappear. And in 2006, two things happened. Google opened The Dalles, in Oregon, its first data center that it owned and ran itself. And in March, Amazon began renting out storage over the internet, with computing following within months.",
+          "facts": [
+            "F9"
+          ]
+        },
+        {
+          "text": "One company built a machine for itself. The other turned a machine into something anyone could rent. Let's go inside.",
+          "facts": [
+            "F9"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Inside the Machine",
+      "notes": "Wide establishing shots first, then close-ups. Explain rack, server, CPU, GPU, storage, network in one pass each. The general statements about building size are descriptive, not statistics. Synergy count is used once, with date.",
+      "paragraphs": [
+        {
+          "text": "Walk into a modern data center and the first surprise is how little of it is for people.",
+          "facts": []
+        },
+        {
+          "text": "It is a warehouse of racks. A rack is a tall metal frame, and each one holds servers stacked like pizza boxes. A server is just a computer with no screen. A large building can hold many thousands of them, in rows that run farther than you can see.",
+          "facts": []
+        },
+        {
+          "text": "Inside most servers sits a CPU, a general-purpose processor that does one thing after another very quickly. Beside it are drives that store data. And increasingly, there are GPUs. A GPU was designed to draw video game graphics, by doing huge numbers of simple calculations at the same time. That turns out to be exactly the math behind artificial intelligence.",
+          "facts": []
+        },
+        {
+          "text": "Tying it all together is the network. Switches connect every server to its neighbors and to the outside world, and the cables run through trays overhead like roots.",
+          "facts": []
+        },
+        {
+          "text": "How many buildings like this exist? Synergy Research counted around 1,360 hyperscale data centers at the end of 2025. Hyperscale means built by the very largest companies, at the very largest size. About 580 of them were in the United States. Other counts differ, depending on the date and the definition.",
+          "facts": [
+            "F16"
+          ]
+        },
+        {
+          "text": "Now, here is the design philosophy, and it explains everything that follows. The plan is not that nothing will break. The plan is that something is always breaking.",
+          "facts": []
+        },
+        {
+          "text": "So nothing has only one copy. Data is stored on several drives. Servers are connected through more than one path. Power arrives from more than one source. When a part fails, a technician swaps it, and the customers never notice.",
+          "facts": []
+        },
+        {
+          "text": "That is the theory. But there is one enemy that does not break one thing at a time.",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "The War Against Heat",
+      "notes": "Strongest engineering chapter. Order: heat physics, power chain, cooling, PUE with its caveat, density jump, then redundancy failing together (London, OVH). OVH cause is NOT confirmed: say suspected. Water use is deliberately not quantified until a primary source is fetched.",
+      "paragraphs": [
+        {
+          "text": "Almost every watt of electricity a computer uses leaves the building as heat. A server is, in a very real sense, a heater that happens to do math.",
+          "facts": [
+            "F27"
+          ]
+        },
+        {
+          "text": "So a data center is two systems fighting each other. One pushes electricity in. The other pushes heat out.",
+          "facts": [
+            "F27"
+          ]
+        },
+        {
+          "text": "Power arrives from the grid, passes through transformers, and then through batteries called UPS units. Those batteries are not meant to run the building. They carry it for the few minutes it takes for diesel generators to start. The generators are the long-term plan, and they can run for days.",
+          "facts": [
+            "F22"
+          ]
+        },
+        {
+          "text": "Then the cooling. The simplest method is air. Servers face rows of cold air on one side and exhaust hot air on the other, and large fans and chillers carry that heat away. Many sites also use evaporating water to shed it.",
+          "facts": []
+        },
+        {
+          "text": "Engineers score all of this with one number. It is called PUE, power usage effectiveness. It divides the whole building's electricity by the electricity that reaches the computers. A perfect score is 1.0, meaning no energy is spent on anything but computing.",
+          "facts": [
+            "F10"
+          ]
+        },
+        {
+          "text": "Google reports a fleet-wide PUE of 1.09 for 2024. That is Google's own figure, for buildings it designed around cooling. An industry survey by the Uptime Institute put the average near 1.54 for 2025. Different companies measure differently, but the gap is real.",
+          "facts": [
+            "F10"
+          ]
+        },
+        {
+          "text": "But now the problem is getting harder. The average rack in that same survey draws about seven and a half kilowatts. One Nvidia rack of AI chips is specified at about 120. That is roughly sixteen times more heat in the same footprint.",
+          "facts": [
+            "F11"
+          ]
+        },
+        {
+          "text": "Air cannot carry that much heat away. So the newest racks use liquid. Pipes of coolant run right up to the chips, because water holds far more heat than air.",
+          "facts": [
+            "F11"
+          ]
+        },
+        {
+          "text": "Now back to London. The buildings had backups. Google called the cooling systems redundant. And they failed together.",
+          "facts": [
+            "F1",
+            "F26"
+          ]
+        },
+        {
+          "text": "That is the catch. Redundancy protects you from one thing breaking. It does not protect you from something that attacks every copy at once, and heat is exactly that.",
+          "facts": [
+            "F26"
+          ]
+        },
+        {
+          "text": "Or take Strasbourg, in March 2021. A fire destroyed one data center operated by the French company OVHcloud, and damaged another. Firefighters found battery backup systems burning. The cause had not been officially confirmed in the reports we found. And some customers learned that their backups were stored in the same building.",
+          "facts": [
+            "F15"
+          ]
+        },
+        {
+          "text": "So heat is the reason these buildings are hard to build. But the buildings are only half of what people call the cloud. What is the other half?",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "The Cloud Is Not a Cloud",
+      "notes": "Define cloud in one plain sentence, then the region/zone design, then three failures of different kinds (command, command, software automation). Say plainly that S3 2017 and the 2025 event were both in US-EAST-1. Interpretation of dependence on that region must be flagged as interpretation.",
+      "paragraphs": [
+        {
+          "text": "Here is the least mysterious definition of the cloud. It is renting someone else's computers, in someone else's data center, over the internet, and paying for what you use.",
+          "facts": [
+            "F9"
+          ]
+        },
+        {
+          "text": "Before that, a company had to buy its own servers and house them. Now it can switch capacity on in minutes, and switch it off again.",
+          "facts": [
+            "F9"
+          ]
+        },
+        {
+          "text": "To make that safe, providers divide the world into regions. A region contains several availability zones, and each zone is one or more separate data centers, placed far enough apart that one fire or one power failure should not take down the rest, but close enough to work as a single system.",
+          "facts": [
+            "F24"
+          ]
+        },
+        {
+          "text": "On paper, it is almost bulletproof. Then you read the outage reports.",
+          "facts": []
+        },
+        {
+          "text": "In October 2021, Facebook, Instagram and WhatsApp vanished for about six hours. Facebook said a command meant to check the capacity of its backbone network, run during routine maintenance, instead disconnected its data centers from each other. Its servers could no longer be found. Reports said that engineers' own tools were affected too, which slowed the repair.",
+          "facts": [
+            "F12"
+          ]
+        },
+        {
+          "text": "In February 2017, an Amazon engineer debugging a billing system typed a command that removed far more servers than intended, and a large part of Amazon's storage service stopped. Websites across the internet broke with it.",
+          "facts": [
+            "F14"
+          ]
+        },
+        {
+          "text": "And in October 2025, a service inside Amazon's Northern Virginia region lost an entry in its address book. A rare timing flaw in the automation that manages it left a record empty, and the automation could not repair it. It took about fourteen and a half hours for everything to recover.",
+          "facts": [
+            "F13"
+          ]
+        },
+        {
+          "text": "Look at what failed each time. Not the buildings. Not the servers. The instructions that tell machines how to find each other.",
+          "facts": [
+            "F12",
+            "F13",
+            "F14"
+          ]
+        },
+        {
+          "text": "Notice something else. The 2017 and 2025 events were both in the same Amazon region, in Northern Virginia, which many services rely on. That is an interpretation, but it fits the pattern. The cloud spreads machines around the world, and people still choose the same few places.",
+          "facts": [
+            "F13",
+            "F14"
+          ]
+        },
+        {
+          "text": "So the cloud is not a place that cannot fail. It is a way of renting someone else's buildings, and trusting them to design around failure. Mostly, they do. And the demand on those buildings is growing faster than ever.",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "The Internet's Growing Appetite",
+      "notes": "Short, chart-led. Keep US and global series separate: they measure different things. Say that these are estimates by agency and year.",
+      "paragraphs": [
+        {
+          "text": "Everything we do online ends up as electricity. For years the demand came from ordinary things: streaming video, social media, online shopping, business software moving to the cloud.",
+          "facts": []
+        },
+        {
+          "text": "In the United States, Berkeley Lab estimated that data centers used 58 terawatt-hours of electricity in 2014, and 176 in 2023. That is three times as much in nine years.",
+          "facts": [
+            "F5"
+          ]
+        },
+        {
+          "text": "Worldwide, the International Energy Agency estimated 415 terawatt-hours in 2024, about one and a half percent of all the electricity used on Earth. It had been growing about 12 percent a year.",
+          "facts": [
+            "F3"
+          ]
+        },
+        {
+          "text": "A terawatt-hour is a lot of electricity, but one and a half percent sounds small. So here is the catch. That one and a half percent is not spread evenly. It is packed into a few places, and it is growing very fast.",
+          "facts": [
+            "F3"
+          ]
+        },
+        {
+          "text": "And the map is changing. At the end of 2025, Texas and the Midwest held about a third of the operating hyperscale capacity in the United States. But about half of the new capacity in the pipeline was planned for those same regions, according to Synergy Research. The buildings are moving toward land, and toward power.",
+          "facts": [
+            "F28"
+          ]
+        },
+        {
+          "text": "That is the quiet shift. The first data centers were built where the networks were, near exchanges like Ashburn. The newest are being built where the electricity is.",
+          "facts": [
+            "F7",
+            "F28"
+          ]
+        },
+        {
+          "text": "What changed in the last few years? A new kind of customer.",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "The AI Infrastructure Race",
+      "notes": "Explain training vs inference in one pass. Separate estimates from projections. The Abilene site's status is disputed: present it as planned vs reported running. Do not name winners or predict a bubble.",
+      "paragraphs": [
+        {
+          "text": "In 2025, according to the International Energy Agency, electricity demand from data centers grew by 17 percent. Electricity demand in the world as a whole grew by about 3. And demand from data centers built for AI grew faster still.",
+          "facts": [
+            "F4"
+          ]
+        },
+        {
+          "text": "Money followed. The agency estimated that five large technology companies spent more than 400 billion dollars on capital investment in 2025, and projected another 75 percent increase in 2026.",
+          "facts": [
+            "F19"
+          ]
+        },
+        {
+          "text": "Gartner forecast that servers built for AI would use about 95 terawatt-hours in 2025 and about 175 in 2026. That is a forecast, but it shows how steep the line is.",
+          "facts": [
+            "F29"
+          ]
+        },
+        {
+          "text": "There are two different jobs here. Training is teaching an AI model, which can take thousands of chips running for weeks. Inference is using it, every time you ask a question. Training is the spectacular part. But the estimates suggest that inference may already be the larger share of the electricity, and forecasts say it overtakes training within a few years. Companies rarely publish these numbers, so treat them as estimates.",
+          "facts": [
+            "F21"
+          ]
+        },
+        {
+          "text": "The scale of a single project shows the change. In Abilene, Texas, OpenAI, Oracle and the builder Crusoe planned a campus of eight buildings and 1.2 gigawatts, about the output of a large power plant. How much of it was running in 2026 is disputed. One estimate said about a quarter. Another report was more cautious.",
+          "facts": [
+            "F20"
+          ]
+        },
+        {
+          "text": "Why is power now the main constraint? Because every one of those chips turns into heat, and every rack needs the liquid cooling we saw earlier, and every building needs a connection to a grid that was not designed for it. The agency describes a scramble for electricity, grid connections, chips and capital.",
+          "facts": [
+            "F4",
+            "F11"
+          ]
+        },
+        {
+          "text": "And the forecasts? The agency's projection is that data centers roughly double to about 950 terawatt-hours by 2030, around 3 percent of global electricity. That is a projection, not a fact. Berkeley Lab's own scenarios for the United States span hundreds of terawatt-hours, because nobody knows how fast AI will be adopted, or how efficient the chips will become.",
+          "facts": [
+            "F4",
+            "F5"
+          ]
+        },
+        {
+          "text": "What we do know is the direction. Each new generation of chips is more efficient, and each new generation of demand uses more than the efficiency saves. The race is not only to build better models. It is to build the buildings, the power plants and the cooling that can run them.",
+          "facts": []
+        }
+      ]
+    },
+    {
+      "title": "The Physical Internet",
+      "notes": "Return to London. Tie cables to buildings in one image: Virginia Beach landing, Ashburn campuses, one power line. Bridge to the next episode as a question, not a teaser. End on the single idea.",
+      "paragraphs": [
+        {
+          "text": "So, where does the internet actually live?",
+          "facts": []
+        },
+        {
+          "text": "Not in the sky. Not in a cloud. It lives in three layers, and all of them are physical.",
+          "facts": []
+        },
+        {
+          "text": "Cables carry it. They run across ocean floors and come ashore at places like Virginia Beach, then run inland to the campuses around Ashburn.",
+          "facts": [
+            "F18",
+            "F23"
+          ]
+        },
+        {
+          "text": "Buildings hold it and think for it. Racks, drives, chips, and a fight against heat that never ends.",
+          "facts": [
+            "F27"
+          ]
+        },
+        {
+          "text": "And power plants feed it, through lines and generators and batteries, a share of the world's electricity that is growing every year.",
+          "facts": [
+            "F4"
+          ]
+        },
+        {
+          "text": "The cloud is just the nickname we gave to all of that, so that we would not have to think about it.",
+          "facts": []
+        },
+        {
+          "text": "On that day in London, we were reminded. A thermometer climbed, a cooling system gave up, and the most weightless thing in our lives had weight, heat and a street address.",
+          "facts": [
+            "F1",
+            "F2"
+          ]
+        },
+        {
+          "text": "There is one more question hiding inside these buildings. Billions of pages, videos and answers are stored in them. When there is that much, who decides which ones you see? That is the story of the browsers, and the search engines that learned to answer.",
+          "facts": []
+        }
+      ]
+    }
+  ]
+}

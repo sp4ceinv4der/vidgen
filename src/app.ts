@@ -30,7 +30,7 @@ import { ClipRenderer } from "./render/clip.ts";
 import { PlaywrightSceneRenderer, type SceneRenderer } from "./render/renderer.ts";
 import { Credentials } from "./services/credentials.ts";
 import { VIDEO_JOB, VIDEO_SEND_JOB, videoJobHandler, type GenerationDeps } from "./services/generation.ts";
-import { createCutter, type Cutter } from "./media/cutout.ts";
+import { createCutter, createSegmenter, type Cutter } from "./media/cutout.ts";
 import type { LlmDeps } from "./services/llm.ts";
 import { SpeechRouter } from "./services/speech.ts";
 import { KokoroEngine } from "./tts/kokoro.ts";
@@ -95,11 +95,14 @@ export function createApp(
     renderer: new ClipRenderer(options.renderer ?? withTimeLimit(new PlaywrightSceneRenderer(dataDir)), dataDir),
     log: options.log,
   };
+  // Tests that stand in for the cutter get no model either.
+  const segmenter = options.cutter ? undefined : createSegmenter(modelDir);
   const planning: PlanningDeps = {
     llm,
     production,
     generation: deps,
-    cutter: options.cutter ?? createCutter(modelDir, path.join(dataDir, "cache", "cutouts")),
+    cutter: options.cutter ?? createCutter(modelDir, path.join(dataDir, "cache", "cutouts"), segmenter),
+    segmenter,
     // Footage libraries: every one that is ready is searched.
     stock: [
       new PexelsSearch({ apiKey: () => credentials.get("pexels", "PEXELS_API_KEY") }),

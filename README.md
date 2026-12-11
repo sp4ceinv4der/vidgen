@@ -171,6 +171,18 @@ npm run db:generate   # after editing src/db/schema.ts; review the SQL it writes
 | `src/research/`, `src/scriptwriting/` | source collection, script writing and fact-checking |
 | `src/planning/`, `src/media/` | scene planning, footage and the media library |
 | `src/server/`, `web/` | local API and interface |
+| `scripts/` | stand-alone tools: import a written script, render template samples |
+| `content/` | example scripts and the licensed pictures they use (credits in `SOURCES.md`) |
+| `docs/episodes/` | research, scripts and packaging notes for individual episodes |
+
+## Moving to another machine
+
+Git holds the code only. Everything a project produces lives in the data directory
+(`documentary-data/`, ignored by git): the database, media library, narration, renders and
+`secrets.json` with your keys. On the new machine, follow Setup, then either start fresh or copy
+the whole `documentary-data/` folder across while the app is stopped on both machines. Caches
+under `documentary-data/cache/` can be left behind; they are rebuilt (the voice and cut-out models
+download again on first use).
 
 Current status and limitations are in `docs/DEVELOPMENT_STATE.md`.
 

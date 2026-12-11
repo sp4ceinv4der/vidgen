@@ -1,12 +1,18 @@
 // Generated clips for scenes without good footage. Nothing is sent until the owner names the
 // provider and confirms the cost; a finished clip is used only once they approve it.
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { desc, eq } from "drizzle-orm";
+import { projectRelativePath, toAbsolute } from "../paths.ts";
+import type { LlmImage } from "../providers/llm/types.ts";
 import { assets, generations, media, plannedScenes, projects } from "../db/schema.ts";
 import { production } from "../production/config.ts";
 import { videoRequestSchema, type VideoRequest } from "../providers/types.ts";
 import { versionsOf } from "../scriptwriting/editing.ts";
 import { SYSTEM } from "../scriptwriting/prompts.ts";
-import { callModel } from "../services/llm.ts";
+import { callModel, selectModel as selectLlm } from "../services/llm.ts";
 import { selectModel } from "../providers/select.ts";
 import { requestVideo, reviewClip, VIDEO_SEND_JOB } from "../services/generation.ts";
 import type { ClipEstimate } from "../server/contract.ts";
@@ -16,7 +22,8 @@ import type { Voice } from "./delivery.ts";
 import { clipPromptPrompt, clipPromptSchema, type SceneData } from "./model.ts";
 import { textCard } from "./visuals.ts";
 
-export const clipRequest = (prompt: string, seconds: number): VideoRequest => ({
+export const clipRequest = (prompt: string, seconds: number, sourceImage?: string): VideoRequest => ({
+  ...(sourceImage && { sourceImage }),
   prompt: `${prompt.replace(/[.\s]+$/, "")}. ${production.clipStyle} No text, captions, logos or watermarks.`,
   durationSeconds: Math.max(1, Math.min(15, Math.ceil(seconds))),
   resolution: "720p",
@@ -68,7 +75,15 @@ function requireSettled(deps: PlanningDeps, data: SceneData): void {
  * Writes the prompt for a clip to take the place of what a scene shows now. Nothing is sent: the
  * scene keeps its picture until the owner confirms the cost and then accepts the clip.
  */
-export async function replaceWithClip(deps: PlanningDeps, projectId: string, key: string): Promise<void> {
+const EXTENSIONS = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" } as const;
+export interface ClipWishes {
+  /** What the prompt should do, in the owner's words. */
+  instructions?: string;
+  /** An example picture: the video starts from it. "remove" drops the one already given. */
+  image?: LlmImage | "remove";
+}
+
+export async function replaceWithClip(deps: PlanningDeps, projectId: string, key: string, wishes: ClipWishes = {}): Promise<void> {
   const { plan, scene } = findScene(deps, projectId, key);
   const { data } = scene;
   requireSettled(deps, data);
@@ -77,8 +92,22 @@ export async function replaceWithClip(deps: PlanningDeps, projectId: string, key
   if (seconds > LONGEST_GENERATED_SECONDS) {
     throw new Error(`This scene lasts ${seconds.toFixed(1)}s; a generated clip fills at most ${LONGEST_GENERATED_SECONDS}s`);
   }
+  const instructions = wishes.instructions?.trim().slice(0, 1_500) || undefined;
+  // The example picture is kept inside the project, so the video request can point at it.
+  let image = wishes.image === "remove" ? undefined : data.ai?.image;
+  let shown: LlmImage[] | undefined;
+  if (wishes.image && wishes.image !== "remove") {
+    const bytes = Buffer.from(wishes.image.data, "base64");
+    if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) throw new Error("The example picture must be under 8 MB.");
+    image = projectRelativePath(projectId, "assets", `example-${randomUUID()}${EXTENSIONS[wishes.image.mediaType]}`);
+    mkdirSync(path.dirname(toAbsolute(deps.production.dataDir, image)), { recursive: true });
+    await writeFile(toAbsolute(deps.production.dataDir, image), bytes);
+    shown = [wishes.image];
+  }
+  const seen = Boolean(shown) && selectLlm(deps.llm).provider.supportsImages === true;
   const answer = await callModel(deps.llm, {
     purpose: `clip-prompt:${plan.id}:${key}`,
+    ...(seen && { images: shown }),
     projectId,
     system: SYSTEM,
     prompt: clipPromptPrompt({
@@ -89,6 +118,9 @@ export async function replaceWithClip(deps: PlanningDeps, projectId: string, key
       shows: data.footage?.shows ?? "",
       seconds,
       previous: data.ai?.prompt ?? "",
+      instructions,
+      firstFrame: Boolean(image),
+      seen,
       shots: takenShots(
         deps.llm.db,
         projectId,
@@ -103,7 +135,7 @@ export async function replaceWithClip(deps: PlanningDeps, projectId: string, key
   // The scene may have changed while the model was writing.
   const latest = findScene(deps, projectId, key).scene;
   requireSettled(deps, latest.data);
-  changeScene(deps, latest.id, { ...latest.data, seconds, ai: { prompt, replace: true }, note: undefined });
+  changeScene(deps, latest.id, { ...latest.data, seconds, ai: { prompt, replace: true, ...(image && { image }) }, note: undefined });
 }
 
 /** Scenes with a suggestion that has not been sent, or whose request came to nothing. */
@@ -129,7 +161,7 @@ export async function estimateClips(deps: PlanningDeps, projectId: string, provi
     .filter((g) => g.status === "succeeded")
     .map((g) => videoRequestSchema.parse(g.request).prompt);
   for (const scene of waiting(deps, projectId)) {
-    const wanted = clipRequest(scene.data.ai!.prompt, scene.data.seconds ?? 8);
+    const wanted = clipRequest(scene.data.ai!.prompt, scene.data.seconds ?? 8, scene.data.ai!.image);
     const { model, estimate } = await selectModel(registry, prices, wanted, { provider });
     const { prompt } = scene.data.ai!;
     // Paid for before, here or earlier in this very batch.
@@ -145,7 +177,7 @@ export async function sendClips(deps: PlanningDeps, projectId: string, provider:
     const { generation } = await requestVideo(
       deps.generation,
       projectId,
-      clipRequest(scene.data.ai!.prompt, scene.data.seconds ?? 8),
+      clipRequest(scene.data.ai!.prompt, scene.data.seconds ?? 8, scene.data.ai!.image),
       { provider },
       VIDEO_SEND_JOB,
     );
@@ -158,7 +190,7 @@ export function setClipPrompt(deps: PlanningDeps, projectId: string, key: string
   const { scene } = findScene(deps, projectId, key);
   const status = scene.data.ai?.generationId && clipState(deps, scene.data.ai.generationId)?.status;
   if (status && status !== "failed" && status !== "ready") throw new Error("This clip is already on its way");
-  const ai = prompt.trim() ? { prompt: prompt.trim(), replace: scene.data.ai?.replace } : undefined;
+  const ai = prompt.trim() ? { prompt: prompt.trim(), replace: scene.data.ai?.replace, ...(scene.data.ai?.image && { image: scene.data.ai.image }) } : undefined;
   changeScene(deps, scene.id, { ...scene.data, ai });
 }
 

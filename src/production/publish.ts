@@ -41,7 +41,7 @@ export function describeVideo(script: Script, timeline: Timeline): string {
     script.summary ?? script.topic,
     // YouTube shows chapters only when there are at least three.
     chapters.length >= 3 && `Chapters\n${chapters.join("\n")}`,
-    `Sources\n${script.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n")}`,
+    script.sources.length > 0 && `Sources\n${script.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n")}`,
     credits.length > 0 && `Footage, images and music\n${credits.map((c) => `- ${c}`).join("\n")}`,
     `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations; they are not footage of real events." : ""}`,
   ];

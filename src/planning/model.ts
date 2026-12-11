@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { production } from "../production/config.ts";
 import type { StockItem } from "../providers/stock/types.ts";
-import type { Visual } from "../render/templates.ts";
+import type { Overlay, Visual } from "../render/templates.ts";
 import { TEMPLATES } from "../render/templates.ts";
 import { CARD_RULES } from "./cards.ts";
 import { PLANNABLE } from "./visuals.ts";
@@ -34,6 +34,8 @@ export interface SceneData {
   spoken?: string[];
   /** Always renderable: a card stands in until footage is chosen. */
   visual: Visual;
+  /** A person or company whose picture is still to be found for the card. */
+  figure?: { kind: "person" | "company" | "place"; name: string };
   source: "animation" | "stock" | "ai";
   footage?: FootageWish;
   searched: boolean;
@@ -46,7 +48,11 @@ export interface SceneData {
     generationId?: string;
     /** The owner asked for it in place of the picture the scene has now. */
     replace?: boolean;
+    /** An example picture the owner gave (data-directory-relative); Grok starts the video from it. */
+    image?: string;
   };
+  /** An animation drawn over footage (visual is a clip). */
+  overlay?: Overlay;
   note?: string;
 }
 
@@ -62,6 +68,8 @@ export const planSchema = z.object({
       shows: z.string(),
       queries: z.array(z.string()),
       aiPrompt: z.string(),
+      /** For a portrait or a company card: the full name of the person or company. */
+      subject: z.string(),
       year: z.string(),
       caption: z.string(),
       card: z.string(),
@@ -159,14 +167,35 @@ ${input.sentences.map((s, i) => `${i}. ${s}`).join("\n")}
 Divide these sentences into scenes. Every sentence belongs to exactly one scene, in order; give
 each scene's first and last sentence number as "from" and "to". A scene carries one main idea,
 usually 1 or 2 sentences and ${production.sceneSeconds.min} to ${production.sceneSeconds.max} seconds (about 2.5 words a second). Only a chart or map
-that needs reading may run longer. Do not use the same template twice running, and every 20 to
+that needs reading may run longer. Do not use the same template twice running, use a map in at
+most one scene of five, and use each of portrait, brand, line, counter, network and globe wherever
+it fits instead of falling back on a map. Every 20 to
 40 seconds change the kind of picture noticeably (a large number, a map, a line of type after
 footage). Use still, readable compositions where the viewer needs time.
 
 The film informs: prefer a drawn graphic wherever it can tell the viewer something that a
 picture would not. For each scene choose "show":
-- "map" whenever the words are about where something is, goes, connects, spreads or happens;
-  "timeline" for when; "bars" for comparing amounts; "statement" for one important figure.
+- "map" when the words are about where something is, goes, connects, spreads or happens, and the
+  place is the point; "globe" for a worldwide network or links between far places; "timeline" for
+  when; "bars" for comparing amounts; "statement" for one important figure; "line" for a stated
+  series of values over time; "counter" for one large count; "network" for something that grew from
+  a few to very many.
+- "unfold" (a crumpled paper ball opens into a sheet with the words printed on it) for a twist,
+  a reveal or the question the film turns on: one to three short strips (28 characters at most)
+  and up to three short lines under them. Use it a few times in a chapter at most.
+- "portrait" whenever the narration names a real person who had the idea, made the decision or
+  caused the event: give the full name in "subject", a "mood" (idea for an invention or insight,
+  thinking, confusion, shock, anger, money) and one or two short lines. The picture is found
+  afterwards from a free library; if there is none, a text card is used instead.
+- "place" instead of "map" when the scene is about one named place that can be photographed (a
+  campus, a building, a town, a landmark): give the place in "subject" (for example "Ashburn,
+  Virginia data center"), its name as "label", "focus" {"x":0.5,"y":0.5} and a "zoom" of 2. A photograph
+  of it is found afterwards, and the camera moves in on it. Keep "map" for journeys, routes,
+  comparisons between places and anything about where a place lies in the world. Do not use a map
+  twice running or more than once in five scenes.
+- "brand" whenever a company or organisation is the subject of the scene and no person is: give its
+  name in "subject". Prefer "portrait" or "brand" over a map or footage when the sentence is about
+  who did something.
 - "footage": real moving pictures from a stock or archive library, where the viewer should see
   the real place, object or activity; usually no more than about a third of the scenes.
 - "kinetic" for a turn in the argument, "title" for the opening of the documentary or a chapter.
@@ -175,10 +204,21 @@ Make maps work as explanation, not background: move the camera between the place
 named, and bring in countries, places, routes with ships and a figure one by one, each on the
 cue of the sentence that mentions it. A map with one dot and no movement tells nothing.
 
+Maps have more than a camera and dots. Use "marks" to point at what the sentence says: "pulse" for
+a place that is the subject, "area" for a region of a stated radius, "badge" for a figure beside
+its place (only a figure from the facts above), "measure" for a stated distance between two
+points. Set "projection" to "flat" for coasts, deltas and routes along a coast, and leave it out
+for continents and oceans. Leave "look", "opening" and "from" out: they are chosen automatically so
+neighbouring maps do not look alike. Small islands are drawn with a halo, so name them and zoom
+in close (zoom 60 or more for an atoll).
+
 For a template, put its parameters in "parameters" as a JSON object matching its schema below.
 A "cue" is the number of a sentence counted from 0 within the scene. Show only facts, names and
 numbers that appear above, written with the same digits; never estimate a value for a chart.
 Coordinates are [longitude, latitude]. Keep on-screen text short.
+
+For "portrait" and "brand", leave "picture" out of "parameters"; "subject" is used for all other
+templates and footage as "".
 
 For "footage", set "parameters" to "" and give:
 - "shows": what should be visible, in one sentence;
@@ -216,13 +256,32 @@ export function clipPromptPrompt(input: {
   seconds: number;
   previous: string;
   shots: string[];
+  /** What the owner wants this prompt to do, in their words. */
+  instructions?: string;
+  /** An example picture is the first frame of the video. */
+  firstFrame?: boolean;
+  /** The owner's example picture is shown above (only some models can see it). */
+  seen?: boolean;
 }): string {
+  const revising = Boolean(input.instructions && input.previous);
   return `Documentary: ${input.documentary}
 Chapter: ${input.chapter}
 Scene: ${input.title} (${Math.round(input.seconds)} seconds)
 Narration spoken over it: "${input.narration}"
 ${input.shows ? `What the scene was meant to show: ${input.shows}\n` : ""}${
-    input.previous ? `An earlier prompt the owner did not keep; take a clearly different shot: ${input.previous}\n` : ""
+    input.previous
+      ? revising
+        ? `The current prompt, to be rewritten following the owner's instructions: ${input.previous}\n`
+        : `An earlier prompt the owner did not keep; take a clearly different shot: ${input.previous}\n`
+      : ""
+  }${
+    input.instructions
+      ? `The owner's instructions for this prompt (they come first, after the rules below on text and real people): ${input.instructions.replace(/[<>]/g, " ")}\n`
+      : ""
+  }${
+    input.firstFrame
+      ? `The owner gave an example picture${input.seen ? " (shown above)" : ""}. The video starts from it as its first frame, so write what happens next: the motion and the camera, keeping the subject and setting of the picture. Do not describe the picture again at length.\n`
+      : ""
   }
 Write a prompt for a text-to-video model to make the one shot shown during this narration.
 Describe a single concrete shot that illustrates what is being said: subject, setting, distance,
