@@ -433,6 +433,9 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     assert.equal(draft.edit!.state, "ready");
     assert.ok(draft.edit!.clipUrl && draft.edit!.clipUrl !== draft.clipUrl);
     assert.equal(edited.videoUrl, cutOne.videoUrl, "rendering a scene does not rebuild the video");
+    // Pressing again when the change is already drawn says so, instead of doing nothing.
+    const drawnAlready = await send<{ message: string }>("POST", `/projects/${id}/editor/render`, {}, 400);
+    assert.match(drawnAlready.message, /already drawn/);
     const spokenBefore = context.tts.calls;
     await send("POST", `/projects/${id}/editor/rebuild`, {});
     await app.runProduction({ concurrency: 1 });

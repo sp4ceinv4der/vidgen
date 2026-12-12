@@ -244,7 +244,9 @@ export async function renderChanged(deps: PlanningDeps, projectId: string, keys?
   }
   mkdirSync(path.dirname(recordsFile(deps, projectId)), { recursive: true });
   writeFileSync(recordsFile(deps, projectId), JSON.stringify(records, null, 2));
-  return results.filter((r) => r.queued).length;
+  const queued = results.filter((r) => r.queued).length;
+  if (!queued) throw new Error("These scenes are already drawn. Make the video file again to put them in the video.");
+  return queued;
 }
 
 /** Makes the video file from the plan as it is now. Clips and chunks that did not change are reused. */

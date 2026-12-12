@@ -1,6 +1,6 @@
 window.TEMPLATES.map = (T) => {
   const { visual, duration, scene, stage, colour: base, ease, time, clamp, el, drawing, canvas, svg, place, on, tween, at, paper } = T;
-  const { enter, count, header, footnote, cameraTrack } = T;
+  const { enter, count, words, fit, settle, footnote, cameraTrack } = T;
   const { land, borders, highlights } = scene.map;
   // Looks change only the colours of water and land, so the text column and labels stay readable.
   const LOOKS = {
@@ -66,23 +66,24 @@ window.TEMPLATES.map = (T) => {
   const graticule = d3.geoGraticule().step([15, 15])();
 
   const overlay = drawing();
-  // Behind the text: a soft fade beside a globe, a sheet of paper over a close-up (a fade across
-  // land turns muddy).
-  let textEdge = 640;
-  const fade = el(stage, "map-shade");
-  const column = el(stage, "map-column");
-  const torn = ["0 0", "97% 0"];
-  for (let i = 1; i < 40; i++) torn.push(`${97 + T.between(-1.2, 1.2)}% ${i * 2.5}%`);
-  el(column, "").style.clipPath = `polygon(${torn.join(", ")}, 97% 100%, 0 100%)`;
-  /** Keeps a label of this width between the text column and the edge of the frame. */
-  const keep = (left, width) => Math.max(textEdge + 8, Math.min(1896 - width, left));
+  // The text sits on torn notes laid over the map, each only as large as what it holds, so the map
+  // fills the frame. Labels keep off the notes; places under a note are not marked.
+  let notes = [];
+  const under = (x, y, pad = 0) => notes.some((n) => x > n.x - pad && x < n.x + n.w + pad && y > n.y - pad && y < n.y + n.h + pad);
+  /** Keeps a label of this width inside the frame. */
+  const keep = (left, width) => Math.max(24, Math.min(1896 - width, left));
   const labels = el(stage, "fill");
+  /** Marks whether a label's spot is on screen now; only those take part in the layout. */
+  const onScreen = (label, point) => {
+    label.dataset.off = point ? "" : "1";
+    return point;
+  };
 
-  /** Screen position, or null when the point is behind the globe or under the text column. */
+  /** Screen position, or null when the point is behind the globe, off the frame or under a note. */
   function project(point, centre) {
     if (!flat && d3.geoDistance(point, centre) > Math.PI / 2 - 0.02) return null;
     const [x, y] = projection(point);
-    return x < textEdge || x > 1900 || y < 20 || y > 1060 ? null : [x, y];
+    return x < 20 || x > 1900 || y < 20 || y > 1060 || under(x, y, 14) ? null : [x, y];
   }
 
   // Islands under about 300 square kilometres, found once.
@@ -225,7 +226,7 @@ window.TEMPLATES.map = (T) => {
         }
       }
       if (tag) {
-        const point = project(DocGeo.along(line, lengths, route.tagAt).point, centre);
+        const point = onScreen(tag, project(DocGeo.along(line, lengths, route.tagAt).point, centre));
         const visible = point ? clamp((p - route.tagAt) * 8) : 0;
         tag.style.opacity = visible;
         if (point) place(tag, { left: keep(point[0] - tag.offsetWidth / 2, tag.offsetWidth), top: point[1] - 24 });
@@ -238,7 +239,7 @@ window.TEMPLATES.map = (T) => {
     label.dataset.text = sea.label;
     const fade = tween(0.8);
     return (t, centre) => {
-      const point = project(sea.at, centre);
+      const point = onScreen(label, project(sea.at, centre));
       label.style.opacity = point ? fade(t) : 0;
       if (point) place(label, { left: keep(point[0] - label.offsetWidth / 2, label.offsetWidth), top: point[1] - 16 });
     };
@@ -251,7 +252,7 @@ window.TEMPLATES.map = (T) => {
     const anchor = country.labelAt || d3.geoCentroid(highlights[i]);
     const fade = tween(at(country.cue, 0.3));
     return (t, centre) => {
-      const point = project(anchor, centre);
+      const point = onScreen(label, project(anchor, centre));
       label.style.opacity = point ? fade(t) : 0;
       if (point) place(label, { left: keep(point[0] - label.offsetWidth / 2, label.offsetWidth), top: point[1] - 22 });
     };
@@ -264,7 +265,7 @@ window.TEMPLATES.map = (T) => {
     label.dataset.text = spot.label;
     const appear = tween(at(spot.cue), time.quick);
     return (t, centre) => {
-      const point = project(spot.at, centre);
+      const point = onScreen(label, project(spot.at, centre));
       const p = point ? appear(t) : 0;
       dot.setAttribute("r", 11 * p);
       dot.style.display = p > 0 ? "" : "none";
@@ -280,9 +281,10 @@ window.TEMPLATES.map = (T) => {
       ripple.style.opacity = p * (1 - beat);
       // A label that would leave the frame goes to the other side of its dot.
       const width = label.offsetWidth;
-      const left = spot.side === "left" ? point[0] - 26 - width >= textEdge : point[0] + 26 + width > 1896;
+      const left = spot.side === "left" ? point[0] - 26 - width >= 24 : point[0] + 26 + width > 1896;
       const x = left ? point[0] - 26 - width : point[0] + 26;
-      place(label, { left: keep(x + (1 - p) * (left ? 14 : -14), width), top: point[1] - 25 });
+      // The layout uses where the label comes to rest; the slide in is drawn on top of it.
+      place(label, { left: keep(x, width), top: point[1] - 25, transform: `translateX(${(1 - p) * (left ? 14 : -14)}px)` });
     };
   });
 
@@ -314,14 +316,14 @@ window.TEMPLATES.map = (T) => {
       const dot = svg(overlay, "circle", { fill: tone, stroke: "#fff", "stroke-width": 4 });
       const box = chip(m.label || "", 40);
       return (t, centre) => {
-        const point = project(m.at, centre);
+        const point = onScreen(box, project(m.at, centre));
         const p = point ? appear(t) : 0;
         box.style.opacity = p;
         dot.setAttribute("r", 9 * p);
         if (!point) return;
         dot.setAttribute("cx", point[0]);
         dot.setAttribute("cy", point[1]);
-        place(box, { left: keep(point[0] - box.offsetWidth / 2, box.offsetWidth), top: point[1] - box.offsetHeight - 22 + (1 - p) * 12 });
+        place(box, { left: keep(point[0] - box.offsetWidth / 2, box.offsetWidth), top: point[1] - box.offsetHeight - 22, transform: `translateY(${(1 - p) * 12}px)` });
       };
     }
     // measure: a line between two points, with its length written on it.
@@ -332,6 +334,7 @@ window.TEMPLATES.map = (T) => {
     return (t, centre) => {
       const a = project(m.at, centre);
       const b = m.to && project(m.to, centre);
+      onScreen(box, a && b);
       const p = a && b ? draw(t) : 0;
       box.style.opacity = p > 0.9 ? 1 : 0;
       line.style.opacity = p > 0 ? 1 : 0;
@@ -376,11 +379,20 @@ window.TEMPLATES.map = (T) => {
     };
   }
 
-  header(visual, { width: 640 });
+  // Kicker and headline: a chip and a torn note, put down once at a fixed pace.
+  const { torn: tornScrap, chip, tape, drop } = T;
+  const head = el(stage, "map-head");
+  if (visual.kicker) drop(chip(head, visual.kicker), 0.15, { x: -60, y: 0 });
+  if (visual.heading) {
+    const note = tornScrap(head, "map-note");
+    fit(words(note, "h1", visual.heading, { start: 0.45, highlight: visual.highlight }), 250, 44);
+    tape(note, { left: -50, top: -12 }, -34);
+    drop(note, 0.3, { x: -90, y: 20, tilt: -0.8 });
+  }
 
   if (visual.stat) {
     const { value, prefix, unit, label, cue } = visual.stat;
-    const box = el(stage, "stat");
+    const box = tornScrap(stage, "stat");
     if (prefix) el(box, "label", prefix);
     const line = el(box, "number");
     const figure = el(line, "");
@@ -411,6 +423,17 @@ window.TEMPLATES.map = (T) => {
   }
 
   footnote(visual.source);
+  stage.querySelector(".footnote")?.classList.add("on-map");
+
+  // The notes' final boxes, measured once the type has its size (transforms do not count).
+  settle(() => {
+    const box = (element) => {
+      let x = 0, y = 0;
+      for (let node = element; node && node !== stage; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
+      return { x, y, w: element.offsetWidth, h: element.offsetHeight };
+    };
+    notes = [...stage.querySelectorAll(".map-head > div, .stat, .strip, .footnote")].map(box).filter((b) => b.w && b.h);
+  });
 
   /**
    * Moves labels so none covers another or a marked spot. Place names come first, then route tags,
@@ -421,12 +444,14 @@ window.TEMPLATES.map = (T) => {
   const rank = (label) => ["place", "route-tag", "country", "sea"].findIndex((name) => label.classList.contains(name));
   const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   function untangle(centre) {
-    const taken = visual.places.flatMap((spot) => {
+    const taken = [...notes, ...visual.places.flatMap((spot) => {
       const point = project(spot.at, centre);
       return point ? [{ x: point[0] - 16, y: point[1] - 16, w: 32, h: 32 }] : [];
-    });
+    })];
+    // Every label whose spot is on screen keeps its room from the start, so one appearing later
+    // never pushes another that is already showing.
     for (const label of [...named].sort((a, b) => rank(a) - rank(b))) {
-      if (Number(label.style.opacity) === 0) continue;
+      if (label.dataset.off) continue;
       const w = label.offsetWidth;
       const h = label.offsetHeight;
       const x0 = parseFloat(label.style.left);
@@ -459,11 +484,6 @@ window.TEMPLATES.map = (T) => {
     const radius = RADIUS * view.zoom;
     if (flat) projection.rotate([-lon, 0]).center([0, lat]).scale(radius);
     else projection.rotate([-lon, -lat]).scale(radius);
-    const close = clamp((radius - 900) / 600);
-    textEdge = close > 0.5 ? 860 : 640;
-    column.style.transform = `translateX(${(close - 1) * 900}px)`;
-    column.style.visibility = close > 0 ? "visible" : "hidden";
-    fade.style.opacity = 1 - close;
     drawGlobe(view, shades.map((s) => Math.round(s(t) * 100) / 100), t);
     for (const update of [...routes, ...seas, ...countryLabels, ...places, ...marks]) update(t, view.center);
     untangle(view.center);

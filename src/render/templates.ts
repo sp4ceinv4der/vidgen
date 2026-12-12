@@ -138,7 +138,8 @@ export const TEMPLATES = {
             /** full: image fills the frame. print: mounted beside the text, for portraits and documents. */
             layout: z.enum(["full", "print"]),
             kicker: text.optional(),
-            year: text,
+            /** The date in large type; left out for a photograph of the present, which has none worth showing. */
+            year: text.optional(),
             caption: text,
             camera: z.array(framing).optional(),
           }),
@@ -527,6 +528,8 @@ export const TEMPLATES = {
       label: text.optional(),
       /** Seconds into the footage at which to begin. */
       start: z.number().nonnegative().default(0),
+      /** Seconds into the footage at which to stop, to leave out what follows (a gesture that turns into another). */
+      end: z.number().positive().optional(),
       /** The point to keep in view when cropping, from 0 to 1. */
       focus: z.object({ x: unit, y: unit }).default({ x: 0.5, y: 0.5 }),
       /** An animation drawn on a transparent frame over the footage. */

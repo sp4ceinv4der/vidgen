@@ -20,7 +20,9 @@ window.TEMPLATES.photo = (T) => {
     // An authored camera move says what to show; without one nothing may be cut off.
     const full = slide.layout === "full" && (slide.camera !== undefined || fits(slide.image.file));
     if (full) {
-      picture(layer, slide.image, { left: 0, top: 0, width: 1920, height: 1080 }, camera).classList.add("sepia");
+      // Toned as a print only when it is from the past; a photograph of today keeps its colour.
+      const frame = picture(layer, slide.image, { left: 0, top: 0, width: 1920, height: 1080 }, camera);
+      if (slide.year) frame.classList.add("sepia");
       el(layer, "scrim").style.background =
         "linear-gradient(35deg, rgba(15,21,30,0.95) 8%, rgba(15,21,30,0.6) 36%, rgba(15,21,30,0) 66%)";
       layer.appendChild(text);
@@ -43,10 +45,12 @@ window.TEMPLATES.photo = (T) => {
       Object.assign(kicker.style, { position: "relative", marginBottom: "24px", color: dark ? "var(--highlight)" : "var(--signal)" });
       enter(kicker, textStart, { y: 14 });
     }
-    const year = words(text, "year", slide.year, { start: textStart });
-    year.style.position = "relative";
-    // Beside a framed picture a long date must not reach it.
-    if (!full) fit(year, 260, 120);
+    if (slide.year) {
+      const year = words(text, "year", slide.year, { start: textStart });
+      year.style.position = "relative";
+      // Beside a framed picture a long date must not reach it.
+      if (!full) fit(year, 260, 120);
+    }
     const caption = el(text, "caption", slide.caption);
     caption.dataset.text = slide.caption;
     Object.assign(caption.style, { position: "relative", marginTop: "26px" });

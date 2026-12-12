@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { renders } from "../src/db/schema.ts";
 import { runTool } from "../src/ffmpeg.ts";
 import { toAbsolute } from "../src/paths.ts";
-import { productionResult, productionStatus, SEGMENT_JOB, startProduction } from "../src/production/pipeline.ts";
+import { productionResult, productionStatus, queueSceneRenders, SEGMENT_JOB, startProduction } from "../src/production/pipeline.ts";
 import { withTimeLimit } from "../src/production/resources.ts";
 import { scriptSchema, type Script } from "../src/production/script.ts";
 import type { Timeline } from "../src/production/timeline.ts";
@@ -265,6 +265,31 @@ describe("recovery", () => {
     assert.ok(result.render, result.job.lastError ?? "");
     assert.equal(context.renderer.calls, 7);
     assert.ok(most > 1 && most <= 3, `${most} renders at once`);
+  });
+
+  test("scenes queued on their own, as the editor does, keep rendering in parallel", async (t) => {
+    process.env.DOCUMENTARY_MIN_FREE_MEMORY_GB = "0";
+    t.after(() => delete process.env.DOCUMENTARY_MIN_FREE_MEMORY_GB);
+    const script = longScript(9);
+    const { render: first } = await produce(script);
+    assert.ok(first);
+    const changed = { ...script, scenes: script.scenes.map((s) => ({ ...s, visual: { template: "title" as const, title: `New ${s.id}` } })) };
+    const queued = await queueSceneRenders(context.app.production, first.projectId, changed, OUTPUT);
+    assert.equal(queued.filter((q) => q.queued).length, 9);
+    // Counted only once the first wave is done: the pool used to stop after one job each.
+    let running = 0, done = 0, most = 0;
+    const render = context.renderer.render.bind(context.renderer);
+    context.renderer.render = async (spec, destination) => {
+      running++;
+      if (done >= 3) most = Math.max(most, running);
+      await render(spec, destination);
+      running--;
+      done++;
+    };
+    await context.app.runProduction({ concurrency: 3 });
+    assert.equal(done, 9);
+    assert.ok(context.app.queue.list().every((job) => job.status === "succeeded"));
+    assert.ok(most > 1 && most <= 3, `${most} renders at once after the first wave`);
   });
 });
 

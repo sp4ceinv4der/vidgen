@@ -86,7 +86,8 @@ export function Editor({ id }: { id: string }) {
   const changed = list.filter((s) => s.edit);
   const toDraw = changed.filter((s) => s.edit!.state === "changed" || s.edit!.state === "failed");
   const drawing = changed.filter((s) => s.edit!.state === "queued" || s.edit!.state === "rendering");
-  const outdated = list.filter((s) => s.state === "outdated");
+  // A changed scene replaces its old drawing, so only unchanged ones need drawing again.
+  const outdated = list.filter((s) => s.state === "outdated" && !s.edit);
   const needDrawing = new Set([...toDraw, ...outdated].map((s) => s.key));
   const ready = list.filter((s) => s.state === "ready").length;
   const plan = scenes.data.plan;
@@ -331,7 +332,7 @@ function Viewer(props: {
             {withChanges ? t("Showing your changes") : t("Showing the video as it is")}
           </button>
         )}
-        {((edit && (edit.state === "changed" || edit.state === "failed")) || scene.state === "outdated" || scene.state === "failed") && (
+        {((edit && (edit.state === "changed" || edit.state === "failed")) || (!edit && (scene.state === "outdated" || scene.state === "failed"))) && (
           <button className="primary" disabled={busy || locked} onClick={onDraw}>
             {t("Draw this scene")}
           </button>

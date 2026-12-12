@@ -9,6 +9,7 @@ import { toAbsolute } from "../src/paths.ts";
 import { countFrames } from "../src/production/compose.ts";
 import { productionResult, startProduction } from "../src/production/pipeline.ts";
 import { scriptSchema } from "../src/production/script.ts";
+import { ClipRenderer } from "../src/render/clip.ts";
 import { PlaywrightSceneRenderer } from "../src/render/renderer.ts";
 import { destroy, OUTPUT, testApp, testScript } from "./helpers.ts";
 
@@ -108,6 +109,31 @@ describe("media in scenes", () => {
     assert.equal(visual.template === "clip" && visual.label, undefined);
     assert.throws(() => startProduction(context.app.production, withClip(`media/${"0".repeat(64)}.mp4`), OUTPUT), /not in the media library/);
     assert.notEqual(GENERATED_LABEL, "");
+  });
+
+  test("footage cut short stops at its end, slowed rather than run on", async () => {
+    // Red for two seconds, then blue: cut at 1.5s, nothing blue may show.
+    const file = path.join(folder, "two.mp4");
+    await runTool("ffmpeg", [
+      "-y", "-v", "error",
+      "-f", "lavfi", "-i", "color=c=red:s=320x180:r=24:d=2",
+      "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=24:d=2",
+      "-filter_complex", "[0][1]concat=n=2:v=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", file,
+    ]);
+    const item = await addMedia(context.app, file, STOCK);
+    const renderer = new ClipRenderer(new PlaywrightSceneRenderer(context.dataDir), context.dataDir);
+    const visual = scriptSchema.shape.scenes.element.shape.visual.parse({ template: "clip", source: mediaReference(item), credit: "Test footage", start: 0, end: 1.5 });
+    const clip = path.join(folder, "cut.mp4");
+    // 3s from 1.5s of footage: slowed to 2.5s, then held. Uncut, it would run into the blue.
+    await renderer.render({ visual, cues: {}, frames: 30, fps: 10, width: 320, height: 180 }, clip);
+    assert.equal(await countFrames(clip), 30);
+    const raw = path.join(folder, "last.rgb");
+    await runTool("ffmpeg", ["-y", "-v", "error", "-sseof", "-0.1", "-i", clip, "-vf", "crop=4:4", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
+    const [r, , b] = readFileSync(raw);
+    assert.ok(r! > 150 && b! < 100, `the last frame is red, not blue (${r}, ${b})`);
+
+    const backwards = { ...visual, start: 2, end: 1 } as typeof visual;
+    await assert.rejects(renderer.render({ visual: backwards, cues: {}, frames: 5, fps: 10, width: 320, height: 180 }, clip), /end comes before its start/);
   });
 
   test("a library picture is drawn by the photo template", async () => {

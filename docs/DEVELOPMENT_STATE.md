@@ -16,6 +16,22 @@ Last updated: 2026-12-07.
 
 Do not start a step without the owner's approval.
 
+## Video review fixes (2026-12-12, "There Is No Cloud")
+
+From a review of one frame per scene of the finished video:
+
+- Maps fill the frame; the headline is a torn note instead of a full-height sheet that slid in with
+  the zoom at a speed that changed from map to map. Plans made before `varyMaps` got their looks.
+- Camera drift behind cards moves at one pace in every scene (`drift` in `collage.js`).
+- Card stills only of what the card says (`dress`); hand-chosen cut-outs are kept (`addCutouts`).
+- Archival stills first for scenes dated 15 years back or more (`searchOrder`); a still without a
+  year becomes a photo slide, not a cover card; photo slides may omit the year.
+- Repeats: look-alike stock is filtered by description and the judge is told what is shown; the
+  quality report adds text-card runs, pictures shown twice, same-kind footage and near-identical
+  frames of the finished video (`findLookalikes`).
+- Passed: typecheck and 125 tests. The changed templates (`collage.js`, `style.css`, `map.js`,
+  `photo.js`) mean every animation is drawn again on the next build.
+
 ## Editing to production (2026-12-07, Intel Mac, macOS 15.7, Node 22)
 
 Built: script editing, approval, fact-check, scene planning, stock search (Pexels, Pixabay,

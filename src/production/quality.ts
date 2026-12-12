@@ -1,9 +1,14 @@
 // The quality report made with every video. It points at problems for the owner to judge; it
 // cannot see artefacts or inconsistent pictures, so the video still has to be watched.
-import { runToolWithLog } from "../ffmpeg.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { ffmpegPath, runToolWithLog } from "../ffmpeg.ts";
+import { overlap, stems } from "../words.ts";
 import { production } from "./config.ts";
 import type { Script } from "./script.ts";
-import type { SceneAudio } from "./timeline.ts";
+import type { SceneAudio, Timeline } from "./timeline.ts";
+
+const exec = promisify(execFile);
 
 export interface Finding {
   level: "error" | "warning" | "note";
@@ -15,6 +20,62 @@ export interface Measured {
   /** Integrated loudness in LUFS and true peak in dBTP. */
   loudness?: number;
   peak?: number;
+  /** Pairs of footage scenes whose pictures look nearly the same in the finished video. */
+  lookalikes?: [string, string][];
+}
+
+/** Scenes that show footage or photographs, where a repeat is noticed. */
+const PICTURES = ["clip", "photo"];
+/** Words alone on screen. */
+const WORDS = ["kinetic", "statement", "unfold"];
+/** Mean colour difference (0 to 1) of two small frames below which they are the same shot. */
+export const LOOKALIKE = 0.05;
+/**
+ * Share of description words two clips have in common at which they show the same kind of
+ * picture (another close-up of network cables). Unrelated clips of one documentary share at most
+ * about a third, from the vocabulary of the topic.
+ */
+export const SAME_SUBJECT = 0.4;
+const GRID = { width: 16, height: 9 };
+
+/** One frame as a 16 by 9 grid of colours: what a viewer takes in at a glance. */
+async function signature(video: string, seconds: number, signal?: AbortSignal): Promise<Buffer> {
+  const { stdout } = await exec(
+    ffmpegPath("ffmpeg"),
+    ["-v", "error", "-ss", seconds.toFixed(2), "-i", video, "-frames:v", "1", "-vf", `scale=${GRID.width}:${GRID.height}:flags=area`, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+    { signal, encoding: "buffer", maxBuffer: 1024 * 1024, timeout: 60_000 },
+  );
+  return stdout;
+}
+
+/** Mean absolute difference of two signatures, from 0 (the same) to 1. */
+export function difference(a: Buffer, b: Buffer): number {
+  if (a.length !== b.length || !a.length) return 1;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i]! - b[i]!);
+  return sum / a.length / 255;
+}
+
+/**
+ * Looks at the finished video the way a viewer does: a frame from the middle of every footage
+ * scene, compared with every other. Two that are nearly the same picture are a repeat, even when
+ * they came from different files.
+ */
+export async function findLookalikes(video: string, timeline: Timeline, script: Script, signal?: AbortSignal): Promise<[string, string][]> {
+  const shots: { id: string; frame: Buffer }[] = [];
+  for (const scene of timeline.scenes) {
+    const planned = script.scenes.find((s) => s.id === scene.id);
+    if (!planned || !PICTURES.includes(planned.visual.template)) continue;
+    const frame = await signature(video, (scene.startFrame + scene.frames * 0.6) / timeline.fps, signal);
+    if (frame.length) shots.push({ id: scene.id, frame });
+  }
+  const pairs: [string, string][] = [];
+  for (let i = 0; i < shots.length; i++) {
+    for (let j = i + 1; j < shots.length; j++) {
+      if (difference(shots[i]!.frame, shots[j]!.frame) < LOOKALIKE) pairs.push([shots[i]!.id, shots[j]!.id]);
+    }
+  }
+  return pairs;
 }
 
 /** Scenes with this tag show a text card because nothing better was found. */
@@ -46,11 +107,28 @@ export function parseLoudness(log: string): Measured {
 const list = (items: string[]) =>
   items.length > LISTED ? `${items.slice(0, LISTED).join(", ")} and ${items.length - LISTED} more` : items.join(", ");
 
+/** Every library picture a visual shows, by reference. */
+function picturesOf(visual: Script["scenes"][number]["visual"]): string[] {
+  const v = visual as Record<string, unknown> & { slides?: { image: { file: string } }[] };
+  return [
+    // A map or chart also has a "source", but it is the footnote naming where its figures come from.
+    // One clip carried on from a later point over the next scene is one shot, not a repeat.
+    ...(visual.template === "clip" ? [`${visual.source}@${visual.start}`] : []),
+    ...(v.slides ?? []).map((s) => s.image.file),
+    ...(["picture", "image"] as const).flatMap((key) => {
+      const file = (v[key] as { file?: string } | undefined)?.file;
+      return file ? [file] : [];
+    }),
+  ];
+}
+
 export function reviewProduction(
   script: Script,
   audio: Pick<SceneAudio, "audioSeconds">[],
   output: { width: number; height: number; fps: number },
   measured: Measured,
+  /** What each footage scene's clip shows, from its library description, by scene. */
+  described: Map<string, string> = new Map(),
 ): Finding[] {
   const findings: Finding[] = [];
   const add = (level: Finding["level"], area: Finding["area"], message: string) => findings.push({ level, area, message });
@@ -83,6 +161,47 @@ export function reviewProduction(
     return third ? [scene.id] : [];
   });
   if (repeated.length) add("warning", "visual", `The same animation three times running, ending at: ${list(repeated)}.`);
+
+  // Words alone on screen, scene after scene, read as a slideshow. A card with a photograph on it
+  // is not words alone.
+  let run = 0;
+  const wordy = script.scenes.flatMap((scene) => {
+    const alone = WORDS.includes(scene.visual.template) && !picturesOf(scene.visual).length;
+    run = alone ? run + 1 : 0;
+    return run === 3 ? [scene.id] : [];
+  });
+  if (wordy.length) add("warning", "visual", `Three or more text cards running, the third at: ${list(wordy)}. Put a photograph, footage or a map between them.`);
+
+  // A picture is shown once. A still of footage on a card is the one planned exception.
+  const owners = new Map<string, string[]>();
+  for (const scene of script.scenes) {
+    const own = scene.visual.template === "kinetic" || scene.visual.template === "outro" ? [] : picturesOf(scene.visual);
+    for (const file of new Set(own)) owners.set(file, [...(owners.get(file) ?? []), scene.id]);
+  }
+  const twiceShown = [...owners.values()].filter((ids) => ids.length > 1).map((ids) => ids.join(" and "));
+  if (twiceShown.length) add("warning", "visual", `The same picture in more than one scene: ${list(twiceShown)}.`);
+  const cardPictures = new Map<string, string[]>();
+  for (const scene of script.scenes) {
+    if (scene.visual.template !== "kinetic" && scene.visual.template !== "outro") continue;
+    for (const file of picturesOf(scene.visual)) cardPictures.set(file, [...(cardPictures.get(file) ?? []), scene.id]);
+  }
+  const twiceOnCards = [...cardPictures.values()].filter((ids) => ids.length > 1).map((ids) => ids.join(" and "));
+  if (twiceOnCards.length) add("warning", "visual", `The same picture on more than one card: ${list(twiceOnCards)}.`);
+
+  // Different files of the same kind of shot: the viewer sees a repeat all the same.
+  const subjects = [...described].map(([id, text]) => ({ id, words: stems(text) }));
+  const alike: string[] = [];
+  for (let i = 0; i < subjects.length; i++) {
+    for (let j = i + 1; j < subjects.length; j++) {
+      // The same file is either one shot carried on, or a repeat the check above reports.
+      if (described.get(subjects[i]!.id) === described.get(subjects[j]!.id)) continue;
+      if (overlap(subjects[i]!.words, subjects[j]!.words) >= SAME_SUBJECT) alike.push(`${subjects[i]!.id} and ${subjects[j]!.id}`);
+    }
+  }
+  if (alike.length) add("warning", "visual", `Footage of the same kind of shot: ${list(alike)}. Replace one of each pair.`);
+  if (measured.lookalikes?.length) {
+    add("warning", "visual", `Scenes that look nearly the same on screen: ${list(measured.lookalikes.map(([a, b]) => `${a} and ${b}`))}.`);
+  }
 
   if (script.unverified.length) {
     add("warning", "editorial", `${script.unverified.length} claims are not verified:`);

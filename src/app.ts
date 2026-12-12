@@ -144,6 +144,11 @@ export function createApp(
       );
       try {
         await leading;
+        // Scenes queued on their own, as when the editor redraws changed scenes, have no lead
+        // step: the lead is idle at once, so the pool keeps going until they are all done.
+        while (!stop.aborted && deps.queue.pending(PARALLEL_TYPES) > 0) {
+          await sleep(500, undefined, { signal: stop }).catch(() => {});
+        }
       } finally {
         finished.abort();
         await Promise.all(pool);

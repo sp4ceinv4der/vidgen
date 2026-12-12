@@ -220,10 +220,18 @@
     return element;
   }
 
+  /**
+   * Camera drift at the same pace in every scene, whatever its length: it starts at a fixed speed
+   * and eases off towards `reach`, so a long scene neither races nor runs away, and a short one
+   * does not crawl. `seconds` is how long it takes to cover most of the way.
+   */
+  const drift = (reach, seconds = 14) => (t) => reach * (1 - Math.exp(-Math.max(0, t) / seconds));
+
   /** A slow push into the whole composition, so a settled frame never stands still. */
   function push(layer, amount = 0.04) {
     layer.style.willChange = "transform";
-    on((t) => (layer.style.transform = `scale(${1 + amount * clamp(t / duration)})`));
+    const grow = drift(amount * 1.6);
+    on((t) => (layer.style.transform = `scale(${1 + grow(t)})`));
     return layer;
   }
 
@@ -389,8 +397,16 @@
     paper();
     const layer = el(stage, `backdrop ${tone}`);
     const tilt = between(1.2, 2.8) * (random() < 0.5 ? -1 : 1);
-    const [dx, dy] = [between(-3, 3), between(-5, -2)];
-    on((t) => (layer.style.transform = `translate(${dx * t}px, ${dy * t}px) rotate(${tilt}deg) scale(${1.02 + 0.05 * clamp(t / duration)})`));
+    // Only the direction differs between scenes; the speed is the same everywhere.
+    // Two draws, as before, so the rest of each scene's layout stays as it was.
+    const [aim] = [random(), random()];
+    const heading = -Math.PI * (0.15 + 0.7 * aim);
+    const travel = drift(80);
+    const grow = drift(0.08);
+    on((t) => {
+      const d = travel(t);
+      layer.style.transform = `translate(${d * Math.cos(heading)}px, ${d * Math.sin(heading)}px) rotate(${tilt}deg) scale(${1.02 + grow(t)})`;
+    });
     layer.style.willChange = "transform";
     const page = (box, columns, masthead) => {
       const sheet = place(el(layer, "page"), box);

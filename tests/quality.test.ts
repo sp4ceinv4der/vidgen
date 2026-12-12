@@ -60,6 +60,33 @@ test("reports what the owner should look at before publishing", () => {
   assert.deepEqual(parseLoudness('noise {\n "input_i" : "-16.20",\n "input_tp" : "-1.40"\n}'), { loudness: -16.2, peak: -1.4 });
 });
 
+test("points at repeats a viewer would notice", () => {
+  const file = (n: number, ext = "mp4") => `media/${String(n).repeat(64)}.${ext}`;
+  const footage = (id: string, source: string) => ({ id, title: id, chapter: "Inside", narration: [`Scene ${id} shows something.`], tags: [], visual: { template: "clip", source } });
+  const pictured = (id: string, picture: string) => ({ ...scene(id, "Inside", `Card ${id} says something.`), visual: { template: "kinetic", lines: [{ text: id }], picture: { file: picture, credit: "Own" } } });
+  const repeats = scriptSchema.parse({
+    ...script,
+    scenes: [footage("a", file(1)), footage("b", file(1)), footage("c", file(2)), footage("d", file(3)), pictured("e", file(4, "png")), footage("f", file(5)), pictured("g", file(4, "png"))],
+  });
+  const timing = repeats.scenes.map((s) => ({ id: s.id, audioSeconds: 6, sentences: [{ text: s.narration[0]!, start: 0, end: 6 }] }));
+  const described = new Map([
+    ["a", "thermometer, heat, summer sky"],
+    ["c", "network, ethernet cable, network switch, server rack, port"],
+    ["d", "ethernet cable, network switch, router, server rack, connection"],
+    ["f", "a city street with traffic"],
+  ]);
+  const report = reviewProduction(repeats, timing, { width: 1920, height: 1080, fps: 30 }, { lookalikes: [["a", "f"]] }, described)
+    .map((f) => f.message)
+    .join("\n");
+  assert.match(report, /same picture in more than one scene: a and b/);
+  assert.match(report, /same picture on more than one card: e and g/);
+  assert.match(report, /same kind of shot: c and d/);
+  assert.doesNotMatch(report, /same kind of shot: .*a and/);
+  assert.match(report, /look nearly the same on screen: a and f/);
+  assert.doesNotMatch(report, /text cards running/);
+  assert.match(reviewProduction(script, audio, { width: 1920, height: 1080, fps: 30 }, {}).map((f) => f.message).join("\n"), /Three or more text cards running, the third at: three/);
+});
+
 test("describes the video with chapters at their real times, sources and credits", () => {
   const text = describeVideo(script, buildTimeline(audio, 30));
   assert.match(text, /Chapters\n0:00 Start\n0:\d\d Middle\n0:\d\d End/);

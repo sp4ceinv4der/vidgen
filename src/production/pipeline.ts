@@ -5,7 +5,7 @@ import path from "node:path";
 import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { assets, jobs, projects, renders, scenes } from "../db/schema.ts";
+import { assets, jobs, media, projects, renders, scenes } from "../db/schema.ts";
 import type { Job, JobQueue } from "../jobs/queue.ts";
 import { NonRetryableError, type JobContext, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { resolveMedia } from "../media/library.ts";
@@ -28,7 +28,7 @@ import {
 } from "./compose.ts";
 import { production } from "./config.ts";
 import { describeVideo } from "./publish.ts";
-import { measureSound, reviewProduction, type Measured } from "./quality.ts";
+import { findLookalikes, measureSound, reviewProduction, type Measured } from "./quality.ts";
 import { estimateVideoBytes, hasMemoryForAnotherStep, removeStalePartials, requireDiskSpace, trackRender } from "./resources.ts";
 import { scriptSchema, type Scene, type Script } from "./script.ts";
 import { buildTimeline, toSrt, type SceneAudio, type Timeline } from "./timeline.ts";
@@ -98,6 +98,18 @@ export interface ProductionDeps {
 }
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+/** What the clip of each footage scene shows, from the library, for the repeat check. */
+function footageDescriptions(db: Db, script: Script): Map<string, string> {
+  const described = new Map<string, string>();
+  for (const scene of script.scenes) {
+    if (scene.visual.template !== "clip") continue;
+    const source = scene.visual.source.replace(/^library\//, "");
+    const item = db.select().from(media).where(eq(media.relativePath, `library/${source}`)).get();
+    if (item) described.set(scene.id, item.description);
+  }
+  return described;
+}
 
 async function logLine(deps: ProductionDeps, projectId: string, message: string): Promise<void> {
   deps.log?.(message);
@@ -725,7 +737,13 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
         // The video is complete; the report says the level is unknown.
         if (signal.aborted) throw error;
       }
-      const quality = reviewProduction(run.script, audio, run.output, measured);
+      try {
+        // Looks at a frame of every footage scene of the finished video, for repeats.
+        measured.lookalikes = await findLookalikes(video, timeline, run.script, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+      const quality = reviewProduction(run.script, audio, run.output, measured, footageDescriptions(deps.db, run.script));
       await writeFile(absolute(plan.video.replace(/\.mp4$/, ".txt")), describeVideo(run.script, timeline));
 
       const report = {

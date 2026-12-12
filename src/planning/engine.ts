@@ -14,6 +14,8 @@ import { production } from "../production/config.ts";
 import { getVideoSettings } from "../pricing/budget.ts";
 import { ensureNarration, type ProductionDeps } from "../production/pipeline.ts";
 import { buildTimeline } from "../production/timeline.ts";
+import { SAME_SUBJECT } from "../production/quality.ts";
+import { overlap, stems } from "../words.ts";
 import type { StockItem, StockKind, StockProvider } from "../providers/stock/types.ts";
 import { cuesIn, visualSchema, type Visual } from "../render/templates.ts";
 import { chaptersOf } from "../scriptwriting/factcheck.ts";
@@ -474,6 +476,7 @@ async function judge(
   scene: SceneData,
   items: StockItem[],
   signal: AbortSignal,
+  already: string[] = [],
 ): Promise<Candidate[]> {
   const pictured = selectModel(deps.llm).provider.supportsImages === true;
   let shown = items.slice(0, PREVIEWS);
@@ -489,7 +492,7 @@ async function judge(
     purpose,
     projectId: plan.projectId,
     system: SYSTEM,
-    prompt: judgePrompt(scene.footage!.shows, scene.sentences.join(" "), shown, pictured),
+    prompt: judgePrompt(scene.footage!.shows, scene.sentences.join(" "), shown, pictured, already),
     images,
     schema: judgeSchema,
     maxOutputTokens: LIMITS.judge,
@@ -499,6 +502,20 @@ async function judge(
   return shown
     .map((item, i) => ({ ...item, score: answer.scores[i] ?? (answer.best === i + 1 ? GOOD_SCORE : 0) }))
     .sort((a, b) => b.score - a.score);
+}
+
+/** Years at least this far back are history: a photograph of the time beats modern footage. */
+const HISTORY_YEARS = 15;
+
+/**
+ * Which libraries to search, in order. A scene dated well in the past looks for a period
+ * photograph first; one dated recently, or not at all, for footage.
+ */
+export function searchOrder(year: string, now = new Date()): ("video" | "image")[] {
+  if (!year.trim()) return ["video"];
+  const first = /\b(\d{4})/.exec(year);
+  const past = first ? Number(first[1]) <= now.getFullYear() - HISTORY_YEARS : false;
+  return past ? ["image", "video"] : ["video", "image"];
 }
 
 export function clipVisual(item: Media): Visual {
@@ -512,7 +529,7 @@ function photoVisual(item: Media, footage: FootageWish): Visual {
       {
         image: { file: mediaReference(item), credit: item.credit },
         layout: "full",
-        year: footage.year,
+        ...(footage.year.trim() && { year: footage.year }),
         caption: clip(footage.caption || footage.shows, 90),
       },
     ],
@@ -532,11 +549,9 @@ export async function useCandidate(deps: PlanningDeps, scene: SceneData, item: C
     }
     return { ...scene, visual: clipVisual(media), source: "stock", note: undefined };
   }
-  // A dated still is shown as a photograph; without a year, as a cover card.
-  const visual = scene.footage?.year
-    ? photoVisual(media, scene.footage)
-    : visualSchema.parse({ template: "title", title: scene.title, image: { file: mediaReference(media), credit: media.credit } });
-  return { ...scene, visual, source: "stock", note: undefined };
+  // A still is shown as a photograph, with its date when it has one.
+  const footage = scene.footage ?? { shows: scene.title, queries: [], aiPrompt: "", year: "", caption: "" };
+  return { ...scene, visual: photoVisual(media, footage), source: "stock", note: undefined };
 }
 
 async function fillScene(
@@ -571,13 +586,18 @@ async function fillScene(
   ]);
   const fresh = (items: StockItem[]) => items.filter((item) => !used.has(item.pageUrl));
 
-  for (const kind of footage.year ? (["video", "image"] as const) : (["video"] as const)) {
+  // What the rest of the video shows: a clip described like one of those is the same kind of shot
+  // again and is not offered; the judge is told about the rest so it can see a look-alike.
+  const already = others.flatMap((s) => (s.data.source === "stock" && s.data.candidates[0] ? [s.data.candidates[0].title] : []));
+  const shownWords = already.map(stems);
+  const unlike = (item: StockItem) => !shownWords.some((words) => overlap(stems(item.title), words) >= SAME_SUBJECT);
+  for (const kind of searchOrder(footage.year)) {
     const { found, errors } = await search(deps, footage.queries, kind, signal);
     notes.push(...errors);
     const usable = fresh(found).filter(
-      (item) => item.width >= 960 && (kind === "image" || longEnough(item.durationSeconds, seconds)),
+      (item) => item.width >= 960 && unlike(item) && (kind === "image" || longEnough(item.durationSeconds, seconds)),
     );
-    const ranked = await judge(deps, plan, `judge:${plan.id}:${row.key}:${kind}`, data, usable, signal);
+    const ranked = await judge(deps, plan, `judge:${plan.id}:${row.key}:${kind}`, data, usable, signal, already);
     // Kept for review even when none is good enough.
     data = { ...data, candidates: [...data.candidates, ...ranked] };
     for (const candidate of ranked.filter((c) => c.score! >= GOOD_SCORE)) {

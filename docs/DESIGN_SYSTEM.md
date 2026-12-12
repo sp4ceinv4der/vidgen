@@ -70,9 +70,22 @@ finding), **conclusion** (the answer to the hook, the whole story summed up, one
 
 1. A template drawn by code for anything that has to be exact or readable, or that informs more
    than a picture would: charts, maps, timelines, statistics, borders, labels. Prefer these.
-2. Stock or archival footage and photographs for real places, objects and activity.
+2. Stock or archival footage and photographs for real places, objects and activity. History is
+   shown with photographs of its time: a scene dated 15 years back or more searches the archives
+   (Wikimedia Commons, Library of Congress, NASA) for a still before stock footage
+   (`searchOrder`), and every period a chapter mentions should get at least one. A dated photo is
+   toned as a print; a photo of today has no year and keeps its colour.
 3. A generated clip only where no good footage exists: atmosphere, illustrative scenes, animated
    photographs, visual metaphors.
+
+Words alone on screen (`kinetic`, `statement`, `unfold` without a picture) are the weakest picture:
+never three running, and no more than one scene in three of a chapter.
+
+No repeats. A picture is shown once; one clip may carry on over the next scene from a later point
+(`start`), which reads as one shot. Footage is not chosen when its description shares 40% or more
+of its words with a clip the video already shows (another close-up of network cables), and the
+stock judge is told what is already shown. A still on a card must be of what the card says, matched
+by weighted shared words across the whole video (`dress`); none is better than an unrelated one.
 
 Never ask a video model for a chart, map, number or label, and never use a generated map as
 geography.
@@ -165,8 +178,9 @@ Stage 1920x1080. Side margins 120, top 90, footnote 36 from the bottom. The head
 headline) always sits top left. Shapes of composition, to alternate between scenes:
 
 - **Full frame**: photograph or map with text over a scrim.
-- **Column and canvas**: text in the left third, graphic in the rest (maps, comparisons).
-  A map after another map within 30 degrees carries on from where that one ended (`from`, set by
+- **Column and canvas**: text in the left third, graphic in the rest (comparisons). Maps fill the
+  frame: kicker and headline sit on a torn note taped top left, as large as its text, put down at
+  a fixed moment and pace; labels and places keep off the notes. A map after another map within 30 degrees carries on from where that one ended (`from`, set by
   `linkMaps`) instead of replaying the globe opening; labels never cover each other, and a heading
   shrinks to end above what sits below it.
   Map variety: `look` (paper, dusk, blueprint, ink, coral) changes only water and land colours;
@@ -234,7 +248,8 @@ and historical borders when the story is historical.
 - The check uses 50m land, so very small islands and narrow straits still need a visual check.
 - Tones: `signal` (solid red, the subject), `muted` (dashed white, the alternative), `water`
   (a waterway too narrow for the coastline data).
-- Text sits in the left column: a soft fade beside a globe, a torn sheet of paper over a close-up.
+- Text sits on torn notes over the map (a stat on its own note at the bottom left); no sheet
+  slides in with the zoom.
 - Routes and ship positions are illustrations. Say so in the `source` line.
 
 ## Images
@@ -282,6 +297,11 @@ Report errors and warnings; never produce a defective video silently. Check:
   artefacts, wrong transitions, too much motion;
 - editorial: unsupported claims, missing sources, repetition, weak transitions, poor pacing,
   misleading graphics, narration out of step.
+
+The report also looks at the finished video: a frame from every footage scene is compared with the
+others, and nearly identical ones are listed. It lists three text cards running, a picture shown in
+two scenes or on two cards, and footage of the same kind of shot by its description. Camera drift
+on drawn scenes moves at the same pace in every scene, whatever its length.
 
 ## Publishing
 

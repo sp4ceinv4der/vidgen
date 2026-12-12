@@ -3,12 +3,15 @@
 // shows. Nothing is invented, and generated pictures are left out so none can pass for a record.
 import { mediaReference, type Media } from "../media/library.ts";
 import type { Script } from "../production/script.ts";
+import { stems } from "../words.ts";
 import { clip } from "./visuals.ts";
 
 type Scene = Pick<Script["scenes"][number], "chapter" | "narration" | "visual">;
 
 const PRESSED = ["title", "timeline", "bars", "statement", "kinetic", "outro", "brand", "portrait"];
 const PICTURED = ["kinetic", "outro"];
+/** Shared words worth at least one word found in a third of the descriptions. */
+const RELEVANT = Math.log(1 + 3);
 
 export function dress<T extends Scene>(scenes: T[], title: string, media: Media[]): T[] {
   const real = new Map(
@@ -25,7 +28,43 @@ export function dress<T extends Scene>(scenes: T[], title: string, media: Media[
     copy.set(scene.chapter, `${copy.get(scene.chapter) ?? ""} ${scene.narration.join(" ")}`.trim());
   }
 
+  // How much a shared word says: one found in many descriptions ("data", "network") says little.
+  const described = shown.map((s) => stems(real.get(s.source)!.description));
+  const spread = new Map<string, number>();
+  for (const set of described) for (const stem of set) spread.set(stem, (spread.get(stem) ?? 0) + 1);
+  const weight = (stem: string) => Math.log(1 + shown.length / (spread.get(stem) ?? shown.length));
+  // Words on the card count double: they are what the viewer reads beside the picture.
+  const relevance = (scene: Scene, i: number) => {
+    const visual = scene.visual;
+    const lines: (string | { text: string })[] = "lines" in visual ? visual.lines : [];
+    const read = stems(lines.map((l) => (typeof l === "string" ? l : l.text)).join(" "));
+    const heard = stems(scene.narration.join(" "));
+    return [...described[i]!].reduce((sum, stem) => sum + weight(stem) * ((read.has(stem) ? 2 : 0) + (heard.has(stem) ? 1 : 0)), 0);
+  };
+
+  // Only a picture of what the card is about: a still that merely comes next in the chapter (power
+  // lines beside "training a model") is worse than none. The closest pairs across the whole video
+  // are matched first, so a picture goes to the card it suits best. Each picture once, and not
+  // beside the scene that shows it moving.
+  const pairs = scenes.flatMap((scene, index) => {
+    const { visual } = scene;
+    // A card that asks a question shows curiosity, not an unrelated photograph.
+    const asks = visual.template === "kinetic" && visual.lines.at(-1)!.text.trim().endsWith("?");
+    if (!PICTURED.includes(visual.template) || asks || ("picture" in visual && visual.picture)) return [];
+    return shown.flatMap((s, i) =>
+      Math.abs(s.index - index) > 1 && (s.chapter === scene.chapter || visual.template === "outro")
+        ? [{ index, shot: s, score: relevance(scene, i) }]
+        : [],
+    );
+  }).filter((p) => p.score >= RELEVANT).sort((a, b) => b.score - a.score || a.index - b.index);
+  const picked = new Map<number, (typeof shown)[number]>();
   const used = new Set<string>();
+  for (const { index, shot } of pairs) {
+    if (picked.has(index) || used.has(shot.source)) continue;
+    picked.set(index, shot);
+    used.add(shot.source);
+  }
+
   return scenes.map((scene, index) => {
     const { visual, chapter } = scene;
     if (!PRESSED.includes(visual.template)) return scene;
@@ -34,18 +73,8 @@ export function dress<T extends Scene>(scenes: T[], title: string, media: Media[
       ...visual,
       press: { masthead: clip(title, 80), ...(chapter && { section: clip(chapter, 80) }), ...(words && { copy: clip(words, 3500) }) },
     };
-    // A card that asks a question shows curiosity, not an unrelated photograph.
-    const asks = visual.template === "kinetic" && visual.lines.at(-1)!.text.trim().endsWith("?");
-    if (PICTURED.includes(visual.template) && !asks && !("picture" in visual && visual.picture)) {
-      // Each picture once, and not beside the scene that shows it moving.
-      const pick = shown.find(
-        (s) => !used.has(s.source) && Math.abs(s.index - index) > 1 && (s.chapter === chapter || visual.template === "outro"),
-      );
-      if (pick) {
-        used.add(pick.source);
-        Object.assign(dressed, { picture: { file: pick.source, credit: pick.credit } });
-      }
-    }
+    const pick = picked.get(index);
+    if (pick) Object.assign(dressed, { picture: { file: pick.source, credit: pick.credit } });
     return { ...scene, visual: dressed };
   });
 }

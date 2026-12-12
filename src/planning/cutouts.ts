@@ -28,6 +28,18 @@ export async function addCutouts(
   for (const scene of script.scenes) {
     const { visual } = scene;
     const picture = visual.template === "kinetic" || visual.template === "outro" ? visual.picture : undefined;
+    // A cut-out chosen by hand is kept as it is, and counts as one for the spacing.
+    if (picture?.cutout) {
+      since = 0;
+      scenes.push(scene);
+      continue;
+    }
+    // A photograph the owner wants whole (the cut lost what mattered) is shown whole.
+    if (picture?.cutout === false) {
+      since++;
+      scenes.push(scene);
+      continue;
+    }
     const source = picture && deps.db.select().from(media).where(eq(media.relativePath, `library/${picture.file}`)).get();
     if (!source || since < BETWEEN) {
       if (source) since++;

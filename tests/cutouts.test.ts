@@ -54,6 +54,12 @@ test("some pictured cards get a cut-out, which keeps its source's licence and cr
     assert.deepEqual(cutOut.map((p) => p.cutout ?? false), [true, false, false, true]);
     assert.equal(cutOut[0]!.credit, "Photo: Ann");
 
+    // A photograph kept whole by hand is never cut, and counts as a whole one for the spacing.
+    const whole = structuredClone(script);
+    (whole.scenes[0]!.visual as { picture: { cutout?: boolean } }).picture.cutout = false;
+    const kept = pictures(await addCutouts({ db: app.db, dataDir, cutter: async () => cut }, whole));
+    assert.deepEqual(kept.map((p) => p.cutout), [false, true, undefined, undefined]);
+
     const none = pictures(await addCutouts({ db: app.db, dataDir, cutter: async () => undefined }, script));
     assert.ok(none.every((p) => !p.cutout));
     const failing = async () => Promise.reject(new Error("no model"));

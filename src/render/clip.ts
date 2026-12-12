@@ -16,6 +16,14 @@ import type { Visual } from "./templates.ts";
 /** Footage may be slowed to this speed, and its last frame held this long, to fill a scene. */
 const SLOWEST = 0.8;
 const LONGEST_HOLD_SECONDS = 2;
+/** Footage cut short on purpose is one brief gesture: it may be slowed further rather than frozen. */
+const SLOWEST_CUT = 0.6;
+
+/** FFmpeg input options that take the footage from `start` to `end`, when it has one. */
+const span = (visual: { start: number; end?: number }) => [
+  "-ss", visual.start.toFixed(3),
+  ...(visual.end !== undefined ? ["-t", (visual.end - visual.start).toFixed(3)] : []),
+];
 
 const even = (n: number) => Math.round(n / 2) * 2;
 
@@ -70,9 +78,12 @@ export class ClipRenderer implements SceneRenderer {
     const footage = imagePath(visual.source, this.dataDir);
     const needed = frames / fps;
     const found = await probe(footage);
-    const available = Number(found.format.duration) - visual.start;
+    if (visual.end !== undefined && visual.end <= visual.start) {
+      throw new NonRetryableError("The footage's end comes before its start");
+    }
+    const available = Math.min(Number(found.format.duration), visual.end ?? Infinity) - visual.start;
     const picture = found.streams.find((s) => s.codec_type === "video")!;
-    const stretch = Math.min(Math.max(needed / available, 1), 1 / SLOWEST);
+    const stretch = Math.min(Math.max(needed / available, 1), 1 / (visual.end !== undefined ? SLOWEST_CUT : SLOWEST));
     const hold = needed - available * stretch;
     if (!(available > 0) || hold > LONGEST_HOLD_SECONDS) {
       throw new NonRetryableError(
@@ -95,7 +106,7 @@ export class ClipRenderer implements SceneRenderer {
       "ffmpeg",
       [
         "-y", "-v", "error",
-        "-ss", visual.start.toFixed(3), "-i", footage,
+        ...span(visual), "-i", footage,
         "-filter_complex", filters.join(";"),
         "-map", "[v]", "-an", "-frames:v", String(frames), "-r", String(fps),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
@@ -136,7 +147,7 @@ export class ClipRenderer implements SceneRenderer {
         ffmpegPath("ffmpeg"),
         [
           "-y", "-v", "error",
-          "-ss", visual.start.toFixed(3), "-i", footage,
+          ...span(visual), "-i", footage,
           "-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "pipe:0",
           "-filter_complex", graph,
           "-map", "[v]", "-an", "-frames:v", String(frames), "-r", String(fps),
