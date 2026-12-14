@@ -43,6 +43,20 @@ test("puts only figures from the script on screen, and keeps cues inside the sce
   assert.ok("problem" in checkVisual({ template: "bars", json: "not json" }, 1, ""));
 });
 
+test("diagram templates: arrows must join two parts, and their words carry only the script's figures", () => {
+  const sketch = (links: object[]) =>
+    JSON.stringify({ heading: "How it cools", parts: [{ label: "Fans", icon: "fan" }, { label: "Servers", icon: "server" }], links });
+  assert.ok("visual" in checkVisual({ template: "sketch", json: sketch([{ from: 0, to: 1, tone: "cold" }]) }, 1, ""));
+  for (const loose of [{ from: 0, to: 0 }, { from: 0, to: 3 }]) {
+    assert.match((checkVisual({ template: "sketch", json: sketch([loose]) }, 1, "") as { problem: string }).problem, /does not join/);
+  }
+  const flow = JSON.stringify({ heading: "A photo travels 4000 km", stops: [{ label: "Phone", icon: "phone" }, { label: "Server", icon: "server" }] });
+  assert.match((checkVisual({ template: "flow", json: flow }, 1, "It travels far.") as { problem: string }).problem, /4000 is not in the script/);
+  assert.ok("visual" in checkVisual({ template: "flow", json: flow }, 1, "It travels 4,000 km."));
+  const unknownIcon = JSON.stringify({ heading: "A route", stops: [{ label: "A", icon: "rocket" }, { label: "B", icon: "server" }] });
+  assert.ok("problem" in checkVisual({ template: "flow", json: unknownIcon }, 1, ""));
+});
+
 const proposed = (values: Partial<Plan["scenes"][number]>): Plan["scenes"][number] => ({
   title: "Scene",
   from: 0,

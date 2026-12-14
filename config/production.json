@@ -2,5 +2,6 @@
   "sceneSeconds": { "min": 4, "max": 10 },
   "wordsPerMinute": { "min": 140, "max": 155 },
   "clipStyle": "Realistic editorial documentary footage, restrained camera, fine film grain, a muted colour grade, no distortion and no objects changing shape.",
-  "music": { "levelDb": -18 }
+  "music": { "levelDb": -18 },
+  "shorts": { "count": 3, "minSeconds": 15, "maxSeconds": 45 }
 }

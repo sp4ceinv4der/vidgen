@@ -63,7 +63,6 @@ window.TEMPLATES.map = (T) => {
     }
     return { center: [lon, lat], zoom };
   }
-  const graticule = d3.geoGraticule().step([15, 15])();
 
   const overlay = drawing();
   // The text sits on torn notes laid over the map, each only as large as what it holds, so the map
@@ -94,6 +93,82 @@ window.TEMPLATES.map = (T) => {
     const ring = d3.geoCircle().center(m.at).radius(m.radiusKm / 111.195).precision(2)();
     return { circle: { ...ring, centre: m.at }, tone: m.tone, grow: tween(at(m.cue), 1.2, ease.inOut) };
   });
+
+  // Shaded relief from a picture of the whole Earth, when the scene gives one. Its pixels are only
+  // about ten kilometres across, so it fades out as the camera closes in.
+  const reliefLayer = visual.relief ? T.relief(visual.relief.file) : null;
+  const reliefShare = (zoom) => (reliefLayer ? clamp((9 - zoom) / 4) : 0);
+
+  // Lines along the coast out to sea, as on old engraved charts; drawn on their own canvas so the
+  // inner part of each band can be cut away without touching the sea under it.
+  const rings = document.createElement("canvas");
+  rings.width = 1920 * window.devicePixelRatio;
+  rings.height = 1080 * window.devicePixelRatio;
+  const ringContext = rings.getContext("2d");
+  ringContext.scale(window.devicePixelRatio, window.devicePixelRatio);
+  function waterLines(share) {
+    if (share <= 0) return;
+    const path = d3.geoPath(projection, ringContext);
+    ringContext.clearRect(0, 0, 1920, 1080);
+    ringContext.lineJoin = "round";
+    for (const d of [44, 30, 19, 10]) {
+      ringContext.beginPath();
+      path(land);
+      ringContext.globalCompositeOperation = "source-over";
+      ringContext.strokeStyle = `rgba(255, 255, 255, ${0.9 - d / 80})`;
+      ringContext.lineWidth = 2 * d + 1.6;
+      ringContext.stroke();
+      ringContext.globalCompositeOperation = "destination-out";
+      ringContext.lineWidth = 2 * d - 1.6;
+      ringContext.stroke();
+    }
+    ringContext.globalCompositeOperation = "source-over";
+    globe.save();
+    globe.globalAlpha = 0.32 * share;
+    globe.drawImage(rings, 0, 0, 1920, 1080);
+    globe.restore();
+  }
+
+  // A fine printed stipple over the land.
+  const stipple = (() => {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 96;
+    const c = tile.getContext("2d");
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = rnd() < 0.7 ? "rgba(60, 45, 25, 0.5)" : "rgba(255, 255, 255, 0.7)";
+      c.beginPath();
+      c.arc(rnd() * 96, rnd() * 96, 0.5 + rnd() * 0.9, 0, Math.PI * 2);
+      c.fill();
+    }
+    return globe.createPattern(tile, "repeat");
+  })();
+
+  /** Graticule lines about as far apart on screen at any zoom: a finer set fades in as the camera closes. */
+  function grid(view, path, ink) {
+    const level = Math.log2(Math.max(1, view.zoom));
+    const step = 15 / Math.pow(2, Math.floor(level));
+    const span = Math.min(180, 260 / view.zoom + step * 2);
+    const [lon, lat] = view.center;
+    const lines = (size) => (view.zoom < 1.5
+      ? d3.geoGraticule().step([size, size])()
+      : d3.geoGraticule().extent([[lon - span, Math.max(-89, lat - span)], [lon + span, Math.min(89, lat + span)]]).step([size, size])());
+    const style = ink || colour.graticule || "rgba(255, 255, 255, 0.08)";
+    globe.beginPath();
+    path(lines(step));
+    globe.strokeStyle = style;
+    globe.lineWidth = 1;
+    globe.stroke();
+    const finer = level - Math.floor(level);
+    if (view.zoom >= 1.5 && finer > 0.05) {
+      globe.globalAlpha = finer;
+      globe.beginPath();
+      path(lines(step / 2));
+      globe.stroke();
+      globe.globalAlpha = 1;
+    }
+  }
 
   // Redrawing coastlines is the expensive part, so it happens only when the view changes.
   let drawn = "";
@@ -142,10 +217,36 @@ window.TEMPLATES.map = (T) => {
       globe.stroke();
     };
     fill({ type: "Sphere" }, colour.ocean);
-    stroke(graticule, colour.graticule || "rgba(255, 255, 255, 0.08)", 1);
-    fill(land, colour.land);
+    const shown = reliefShare(view.zoom);
+    if (shown > 0) {
+      const image = reliefLayer.draw({ flat, centre: view.center, at: CENTRE, radius });
+      globe.save();
+      globe.globalAlpha = shown;
+      globe.imageSmoothingQuality = "high";
+      globe.drawImage(image, 0, 0, 1920, 1080);
+      globe.restore();
+    }
+    grid(view, path);
+    if (shown < 1) {
+      waterLines(clamp((view.zoom - 1.2) / 2) * (1 - shown));
+      globe.globalAlpha = 1 - shown;
+      fill(land, colour.land);
+      globe.globalAlpha = 0.16 * (1 - shown);
+      fill(land, stipple);
+      globe.globalAlpha = 1;
+      // On pale land the grid carries on over it in ink, as on a printed chart.
+      if (light) {
+        globe.save();
+        globe.beginPath();
+        path(land);
+        globe.clip();
+        globe.globalAlpha = 0.5 * (1 - shown);
+        grid(view, path, "rgba(23, 24, 28, 0.09)");
+        globe.restore();
+      }
+    }
     // Atolls and small islands are specks at this scale; a halo keeps them in the picture.
-    if (tiny.features.length) {
+    if (tiny.features.length && shown < 1) {
       globe.save();
       globe.lineJoin = "round";
       stroke(tiny, colour.islandHalo || colour.coast || "#6f8f93", Math.min(9, 3 + view.zoom / 12));
@@ -153,12 +254,12 @@ window.TEMPLATES.map = (T) => {
       globe.restore();
     }
     highlights.forEach((country, i) => {
-      globe.globalAlpha = shades[i];
+      globe.globalAlpha = shades[i] * (1 - 0.45 * shown);
       fill(country, colour.highlight);
       globe.globalAlpha = 1;
     });
-    stroke(borders, colour.landLine, 1);
-    stroke(land, colour.coast || "#6f8f93", 1.2);
+    stroke(borders, shown > 0.5 ? "rgba(255, 255, 255, 0.45)" : colour.landLine, 1);
+    stroke(land, shown > 0.5 ? "rgba(255, 255, 255, 0.5)" : colour.coast || "#6f8f93", 1.2);
     areas.forEach(({ circle, tone, grow }) => {
       const p = grow(t);
       if (p <= 0) return;
@@ -176,6 +277,39 @@ window.TEMPLATES.map = (T) => {
       if (shades[i] > 0) stroke(country, colour.ink, 2.5 * shades[i]);
     });
     if (radius < 1400) stroke({ type: "Sphere" }, "rgba(255, 255, 255, 0.28)", 1.5);
+    scaleBar(view, radius);
+  }
+
+  const light = ["paper", "coral", "ink"].includes(visual.look || "paper");
+  /** A bar of a round distance at the centre of the view, on close views only. */
+  function scaleBar(view, radius) {
+    if (view.zoom < 3) return;
+    const kmPerPixel = (6371 / radius) * (flat ? Math.cos((view.center[1] * Math.PI) / 180) : 1);
+    let km = 1;
+    for (const size of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000]) if (size / kmPerPixel <= 300) km = size;
+    const width = km / kmPerPixel;
+    const right = 1860;
+    const y = 1036;
+    if (under(right - width, y, 10) || under(right, y, 10)) return;
+    const ink = light && visual.look !== "ink" ? colour.ink : colour.paper;
+    globe.save();
+    globe.fillStyle = light && visual.look !== "ink" ? "rgba(255, 255, 255, 0.55)" : "rgba(0, 0, 0, 0.35)";
+    globe.fillRect(right - width - 14, y - 34, width + 28, 52);
+    for (let i = 0; i < 4; i++) {
+      globe.fillStyle = i % 2 ? ink : light ? "#fff" : colour.ocean;
+      globe.fillRect(right - width + (i * width) / 4, y, width / 4, 8);
+    }
+    globe.strokeStyle = ink;
+    globe.lineWidth = 1.5;
+    globe.strokeRect(right - width, y, width, 8);
+    globe.fillStyle = ink;
+    globe.font = "600 19px Inter";
+    globe.textBaseline = "alphabetic";
+    globe.textAlign = "left";
+    globe.fillText("0", right - width - 4, y - 8);
+    globe.textAlign = "right";
+    globe.fillText(`${km.toLocaleString("en")} km`, right + 4, y - 8);
+    globe.restore();
   }
 
   const STYLES = {
@@ -274,7 +408,7 @@ window.TEMPLATES.map = (T) => {
       if (!point) return;
       dot.setAttribute("cx", point[0]);
       dot.setAttribute("cy", point[1]);
-      const beat = ((t - at(spot.cue)) / 1.8) % 1;
+      const beat = ((((t - at(spot.cue)) / 1.8) % 1) + 1) % 1;
       ripple.setAttribute("cx", point[0]);
       ripple.setAttribute("cy", point[1]);
       ripple.setAttribute("r", 14 + 48 * beat);

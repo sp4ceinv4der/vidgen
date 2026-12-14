@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 /** Bump when the design system changes how existing parameters look. */
-export const DESIGN_VERSION = 3;
+export const DESIGN_VERSION = 4;
 
 const text = z.string().trim().min(1);
 /** Index of the narration sentence at whose start something happens. */
@@ -30,12 +30,34 @@ const still = z
   })
   .optional();
 
+/**
+ * A moving cut-out: the picture is a sprite sheet cut from footage (src/media/motion.ts), its
+ * frames laid out left to right and top to bottom, played at their own rate. pace: how fast the
+ * subject travelled in the footage, in its own heights a second.
+ */
+const motion = z
+  .object({
+    frames: z.number().int().min(2).max(120),
+    columns: z.number().int().min(1).max(64),
+    rate: z.number().min(4).max(30).default(12),
+    pace: z.number().min(0).max(5).optional(),
+  })
+  .optional();
+
 /** The newspaper page behind a card: the documentary's own title, chapter and narration. */
 const press = z.object({ masthead: text, section: text.optional(), copy: text.max(4000).optional() }).optional();
 
 /** Where to look in an image (0 to 1) and how close. */
 const framing = z.object({ x: unit, y: unit, zoom: z.number().min(1).max(5), cue: cue.optional(), seconds: z.number().positive().optional() });
 
+
+/** Pictograms drawn by the diagram templates, from src/render/web/icons.js. */
+export const ICONS = [
+  "cloud", "building", "datacentre", "server", "database", "phone", "laptop", "chip", "globe", "tower", "satellite", "cable",
+  "factory", "house", "ship", "truck", "person", "people", "coins", "lightning", "battery", "drop", "fan", "document", "lock",
+  "tree", "sun",
+] as const;
+const icon = z.enum(ICONS);
 
 /** Where a label sits on the frame. Chosen by the system so it stays off the subject. */
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -149,7 +171,7 @@ export const TEMPLATES = {
     }),
   },
   map: {
-    version: 2,
+    version: 3,
     description: "Globe with camera moves, highlighted countries, curved sea routes and moving ships",
     tags: ["map", "geography", "route", "zoom"],
     params: z.object({
@@ -191,6 +213,11 @@ export const TEMPLATES = {
         .default([]),
       /** Use 10m coastlines for close-ups. */
       detail: z.enum(["50m", "10m"]).default("50m"),
+      /**
+       * A whole-Earth relief picture (equirectangular, longitude -180 to 180) drawn in place of the
+       * flat land and sea colours on wide views; it fades out on close-ups, where it would blur.
+       */
+      relief: still,
       countries: z.array(z.object({ name: text, cue, label: text.optional(), labelAt: lonLat.optional() })).default([]),
       seas: z.array(z.object({ label: text, at: lonLat })).default([]),
       routes: z
@@ -307,8 +334,8 @@ export const TEMPLATES = {
     }),
   },
   globe: {
-    version: 1,
-    description: "Rotating night globe that turns to each place and draws connections between them",
+    version: 2,
+    description: "Rotating night globe that turns to each place and draws connections between them, optionally in shaded relief",
     tags: ["map", "globe", "internet"],
     params: z.object({
       kicker: text.optional(),
@@ -317,6 +344,8 @@ export const TEMPLATES = {
       press,
       places: z.array(z.object({ label: text, lon: z.number().min(-180).max(180), lat: z.number().min(-90).max(90), cue })).min(2).max(8),
       links: z.array(z.object({ from: z.number().int().min(0), to: z.number().int().min(0) })).max(10).default([]),
+      /** A whole-Earth relief picture (equirectangular), painted on the globe with day and night sides. */
+      relief: still,
     }),
   },
   search: {
@@ -370,7 +399,7 @@ export const TEMPLATES = {
   },
   artifact: {
     version: 1,
-    description: "A period computer or device as a halftone print on crumpled graph paper: marker-strip headline, coloured block, typed specifications",
+    description: "A period computer or device as a halftone print on crumpled paper: marker-strip headline, coloured block, typed specifications",
     tags: ["object", "history", "computer"],
     params: z.object({
       kicker: text.optional(),
@@ -389,8 +418,8 @@ export const TEMPLATES = {
     }),
   },
   unfold: {
-    version: 1,
-    description: "A crumpled ball of paper drops on a desk and opens out into a sheet, with the text printed on it warping as the folds flatten",
+    version: 2,
+    description: "A crumpled ball of paper is tossed onto a desk in 3D and opens out in stages into a sheet, with the text printed on it warping as the creases flatten",
     tags: ["paper", "text", "reveal"],
     params: z.object({
       kicker: text.optional(),
@@ -403,6 +432,122 @@ export const TEMPLATES = {
       cue: cue.optional(),
       /** Seconds, if it should open at a fixed time instead. */
       start: z.number().min(0).optional(),
+    }),
+  },
+  paper: {
+    version: 1,
+    description: "Paper moving on a desk in 3D to reveal a page of text: a folded letter opens out, a cover sheet tears in two, or a cover page turns over",
+    tags: ["paper", "text", "reveal", "3d"],
+    params: z.object({
+      /** fold: a letter in three opens out. tear: a cover sheet is torn in two. flip: a cover page turns over. */
+      motion: z.enum(["fold", "tear", "flip"]),
+      kicker: text.max(30).optional(),
+      /** One to three marker strips on the page, one per line. */
+      lines: z.array(text.max(28)).min(1).max(3),
+      year: text.max(10).optional(),
+      body: z.array(text.max(52)).max(3).default([]),
+      /** Words on the cover sheet that is torn or turned: a question the page answers. Left out, the cover is blank. */
+      cover: z.object({ kicker: text.max(30).optional(), lines: z.array(text.max(28)).min(1).max(2) }).optional(),
+      /** When the motion starts: a sentence of the narration. */
+      cue: cue.optional(),
+      /** Seconds, if it should start at a fixed time instead. */
+      start: z.number().min(0).optional(),
+    }),
+  },
+  stopmotion: {
+    version: 3,
+    description: "Cut-out paper animation frame by frame: paper puppets walk, run, wave, point, cheer, shrug or hold up a sign; cars, buses, fuel trucks and bicycles pass; airliners taxi, stand or fly with a paper contrail; photo cut-outs, still or moving (cut from footage), walk, drive, fly, wave or pop in, alone or as a crowd with placards, over a drawn street, square, airport or sky, or a photograph printed in duotone",
+    tags: ["collage", "people", "street", "stop-motion", "cut-out", "airport", "planes"],
+    params: z.object({
+      kicker: text.optional(),
+      heading: text.optional(),
+      highlight: text.optional(),
+      /** A line set like a subtitle over the scene. */
+      caption: text.max(60).optional(),
+      /** A library photograph behind the cast, printed as a two-ink duotone. Left out, a drawn setting. */
+      picture: still,
+      /**
+       * The drawn setting without a photograph: a street, a civic square before a domed hall, an
+       * airport's apron before its terminal and tower, or open sky with clouds drifting past.
+       */
+      setting: z.enum(["street", "square", "airport", "sky"]).default("street"),
+      /** Under a photograph, what the cast stands on: a road, an apron, a terminal floor, or nothing (a sky). */
+      ground: z.enum(["road", "tarmac", "floor", "none"]).default("road"),
+      /** The duotone's inks; natural keeps the photograph's own colours (a real sky). */
+      tone: z.enum(["blue", "red", "sepia", "green", "natural"]).default("blue"),
+      /**
+       * Library cut-outs of real clouds drifting across, the far ones slowly behind the cast and
+       * the near ones faster in front. In the sky setting they replace the drawn clouds.
+       */
+      clouds: z.array(still.unwrap()).max(6).default([]),
+      /** twos: 12 poses a second. threes: 8, choppier. */
+      rate: z.enum(["twos", "threes"]).default("twos"),
+      actors: z
+        .array(
+          z.object({
+            /**
+             * picture: a library cut-out (a picture with cutout: true). placard: a sign on a stick,
+             * raised from a crowd. truck: a fuel truck. plane: an airliner.
+             */
+            kind: z.enum(["person", "car", "bus", "truck", "bicycle", "plane", "picture", "placard"]),
+            /**
+             * Left out: walk for people, fly for planes, drive for vehicles, pop for pictures. A plane
+             * that drives taxis; one that stands waits at its stand.
+             */
+            action: z.enum(["walk", "run", "stand", "wave", "point", "cheer", "shrug", "sign", "megaphone", "drive", "fly", "pop", "bob", "pump"]).optional(),
+            /** How high a flier starts: 0 on its lane (on the ground), 1 at the top of the frame. */
+            altitude: unit.optional(),
+            /** How much higher (or, below 0, lower) a flier ends: a take-off climbs from altitude 0. */
+            climb: z.number().min(-1).max(1).optional(),
+            /** A flier's dashed paper contrail; on unless false. */
+            trail: z.boolean().optional(),
+            picture: still,
+            /** How a picture is printed: in colour, as black-and-white newsprint, or in the scene's two inks. */
+            print: z.enum(["colour", "mono", "duotone"]).optional(),
+            /** A picture's height in pixels on the front lane. */
+            height: z.number().min(80).max(1000).optional(),
+            /** Mirror a picture, so a car photographed facing left can drive right. */
+            flip: z.boolean().optional(),
+            /** The picture is a moving cut-out's sprite sheet: real movement from footage. */
+            motion,
+            /** Words on the placard of a person whose action is sign. */
+            sign: text.max(32).optional(),
+            /** Depth: back is small and far, front is large and near. */
+            lane: z.enum(["back", "middle", "front"]).optional(),
+            /** Across the frame, 0 just off the left edge and 1 just off the right. With from and to it travels. */
+            from: unit.optional(),
+            to: unit.optional(),
+            /** Where it stands, when it does not travel: 0 at the left edge of the frame, 1 at the right. */
+            at: unit.optional(),
+            facing: z.enum(["left", "right"]).optional(),
+            /** How long the journey takes. Left out, a natural pace. */
+            seconds: z.number().positive().max(30).optional(),
+            cue: cue.optional(),
+            colour: z.enum(["signal", "navy", "ochre", "teal", "ink", "cream"]).optional(),
+          }),
+        )
+        .max(8)
+        .default([]),
+      /**
+       * Many drawn people in rows behind the actors: marching from "from" to "to" together, or
+       * standing and cheering. About one in three holds a placard with one of the signs.
+       */
+      crowd: z
+        .object({
+          count: z.number().int().min(3).max(40),
+          /** march: across the frame. stand: in place, bobbing. away: walking away towards the backdrop. */
+          action: z.enum(["march", "stand", "away"]).default("stand"),
+          /** Library cut-outs of people to build the crowd from, each used once (so as many people as pictures); left out, drawn puppets. */
+          pictures: z.array(still.unwrap().extend({ motion })).max(12).default([]),
+          print: z.enum(["colour", "mono", "duotone"]).default("mono"),
+          signs: z.array(text.max(32)).max(6).default([]),
+          from: unit.optional(),
+          to: unit.optional(),
+          seconds: z.number().positive().max(30).optional(),
+          cue: cue.optional(),
+        })
+        .optional(),
+      source: text.optional(),
     }),
   },
   counter: {
@@ -424,8 +569,8 @@ export const TEMPLATES = {
     }),
   },
   section: {
-    version: 2,
-    description: "Side views comparing a canal with locks to one at a single level",
+    version: 3,
+    description: "Side views comparing a canal whose locks fill and drain to one cut at a single level",
     tags: ["diagram", "explainer", "comparison"],
     params: z.object({
       kicker: text.optional(),
@@ -435,6 +580,8 @@ export const TEMPLATES = {
       levelLabel: text,
       startLabel: text,
       endLabel: text,
+      /** A name for the dashed sea-level line in the upper drawing. */
+      seaLabel: text.optional(),
       cue,
       note: text,
     }),
@@ -514,6 +661,69 @@ export const TEMPLATES = {
       /** A white logo needs a dark card. */
       card: z.enum(["light", "dark"]).default("light"),
       press,
+    }),
+  },
+  morph: {
+    version: 1,
+    description: "A pictogram is drawn, then turns into another as the headline changes: for a belief corrected, or one thing revealed to be another",
+    tags: ["diagram", "reveal", "icon"],
+    params: z.object({
+      kicker: text.max(40).optional(),
+      from: z.object({ icon, heading: text.max(36) }),
+      /** cue: the sentence where the turn comes. */
+      to: z.object({ icon, heading: text.max(36), highlight: text.optional(), cue }),
+      caption: text.max(90).optional(),
+      /** Rows of small lights switch on inside the second pictogram: a building or machine at work. */
+      lights: z.boolean().default(false),
+    }),
+  },
+  flow: {
+    version: 1,
+    description: "A route through two to six stops, each a pictogram; a glowing dot travels it and each stop lights up as the dot arrives: how something moves through a system",
+    tags: ["diagram", "process", "route"],
+    params: z.object({
+      kicker: text.max(40).optional(),
+      heading: text.max(60),
+      /** The dot reaches a stop when narration reaches its cue; stops without one are spaced evenly. */
+      stops: z.array(z.object({ label: text.max(26), icon, cue: cue.optional() })).min(2).max(6),
+      look: z.enum(["night", "paper"]).default("night"),
+      source: text.optional(),
+    }),
+  },
+  sketch: {
+    version: 1,
+    description: "A hand-drawn diagram: two to five parts in a row joined by arrows, with dots flowing along them: how the parts of a system feed each other",
+    tags: ["diagram", "explainer", "hand-drawn"],
+    params: z.object({
+      kicker: text.max(40).optional(),
+      heading: text.max(60),
+      parts: z.array(z.object({ label: text.max(22), icon, cue: cue.optional() })).min(2).max(5),
+      /** from and to count parts from 0. cold and hot colour air, water or heat; ink is anything else. */
+      links: z
+        .array(
+          z.object({
+            from: z.number().int().min(0).max(4),
+            to: z.number().int().min(0).max(4),
+            label: text.max(22).optional(),
+            tone: z.enum(["ink", "cold", "hot"]).default("ink"),
+            cue: cue.optional(),
+          }),
+        )
+        .min(1)
+        .max(6),
+    }),
+  },
+  hall: {
+    version: 1,
+    description: "A 3D flight over rows of identical units and down between them, one of which can be picked out with a tag: the scale of a server hall, a container port or a solar farm",
+    tags: ["3d", "scale", "place"],
+    params: z.object({
+      kicker: text.max(40).optional(),
+      heading: text.max(60),
+      units: z.enum(["racks", "containers", "panels"]).default("racks"),
+      /** A label on one unit, from the sentence at cue: "Your photos are somewhere here". */
+      tag: text.max(36).optional(),
+      cue: cue.optional(),
     }),
   },
   /** Not drawn by a web template: footage is conformed with FFmpeg (see render/clip.ts). */

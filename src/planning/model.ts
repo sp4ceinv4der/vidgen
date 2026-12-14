@@ -168,8 +168,8 @@ Divide these sentences into scenes. Every sentence belongs to exactly one scene,
 each scene's first and last sentence number as "from" and "to". A scene carries one main idea,
 usually 1 or 2 sentences and ${production.sceneSeconds.min} to ${production.sceneSeconds.max} seconds (about 2.5 words a second). Only a chart or map
 that needs reading may run longer. Do not use the same template twice running, use a map in at
-most one scene of five, and use each of portrait, brand, line, counter, network and globe wherever
-it fits instead of falling back on a map. Every 20 to
+most one scene of five, and use each of portrait, brand, line, counter, network, globe, flow, sketch
+and morph wherever it fits instead of falling back on a map or words. Every 20 to
 40 seconds change the kind of picture noticeably (a large number, a map, a line of type after
 footage). Use still, readable compositions where the viewer needs time. Words alone on screen
 ("kinetic", "statement", "unfold") are the weakest picture: never more than two such scenes
@@ -188,9 +188,37 @@ picture would not. For each scene choose "show":
   when; "bars" for comparing amounts; "statement" for one important figure; "line" for a stated
   series of values over time; "counter" for one large count; "network" for something that grew from
   a few to very many.
+- "flow" when the words follow something step by step through a system (a photo from a phone to a
+  data centre, goods from a factory to a shop): two to six stops in order, each with a pictogram
+  from the list and a short label, and the cue of the sentence that names it.
+- "sketch" for how the parts of a system feed each other, cycles included (cooling, water, power,
+  money): two to five parts with pictograms, joined by arrows whose "from" and "to" count the parts
+  from 0. Give arrows the tone "cold" or "hot" for temperature, otherwise "ink".
+- "morph" for a belief corrected or one thing revealed to be another ("the cloud" is a building):
+  two pictograms and two short headings, the second on the cue of the sentence with the turn; set
+  "lights" for a building or machine at work. Once a chapter at most.
+- "hall" for the sheer number of identical units in one place: a server hall ("racks"), a container
+  port ("containers") or a solar farm ("panels"), with a short "tag" picking one out on its cue
+  ("Your photos are somewhere here"). Once a chapter at most: it is slow to draw.
 - "unfold" (a crumpled paper ball opens into a sheet with the words printed on it) for a twist,
   a reveal or the question the film turns on: one to three short strips (28 characters at most)
   and up to three short lines under them. Use it a few times in a chapter at most.
+- "paper" (a sheet on a desk in 3D) for a reveal with a little ceremony: "motion" "fold" (a letter
+  opens out), "tear" (a cover is torn in two) or "flip" (a cover page turns over), with one to three
+  short "lines" on the page under it and the cover's question in "cover". Once a chapter at most.
+- "stopmotion" (paper cut-out puppets animated frame by frame on a drawn street) for everyday
+  life, crowds, commuting, protest or reaction: people ("kind" "person") who "walk", "run",
+  "wave", "point", "cheer", "shrug" or hold up a "sign" (a few words on the placard), and cars,
+  buses or bicycles passing. Travel with "from" and "to" (0 off the left edge, 1 off the right),
+  or stand "at" a place (0 to 1 across the frame); "lane" back, middle or front for depth; each
+  starts on its "cue". Two to six actors. For a protest, rally or queue add a "crowd" (3 to 40
+  people) that marches ("from", "to") or stands, with up to six short "signs" for its placards,
+  "setting" "square" for a civic square, and a leader with the action "megaphone". Placards say
+  only what the script says people demanded. For air travel: "setting" "airport" (an apron before a
+  terminal and tower) or "sky" (clouds drifting past), airliners ("kind" "plane") that "fly" (an
+  "altitude" 0 to 1 and a "climb": a take-off starts at altitude 0 and climbs 0.6 or more; below 0
+  it descends), taxi ("drive") or wait at the stand ("stand", "at"), and fuel trucks ("kind"
+  "truck"). A "caption" may carry a short line. Once a chapter at most.
 - "portrait" whenever the narration names a real person who had the idea, made the decision or
   caused the event: give the full name in "subject", a "mood" (idea for an invention or insight,
   thinking, confusion, shock, anger, money) and one or two short lines. The picture is found

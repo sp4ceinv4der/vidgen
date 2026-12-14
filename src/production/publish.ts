@@ -24,17 +24,29 @@ function values(value: unknown, key: string): string[] {
   );
 }
 
+/** Credits that licences require, for the scenes given, without the generated label. */
+export function creditLines(scenes: Script["scenes"], music?: Script["music"]): string[] {
+  const visuals = scenes.map((s) => s.visual);
+  return [...new Set([...values(visuals, "credit"), ...(music?.credit ? [`Music: ${music.credit}`] : [])])].filter(
+    (credit) => !credit.startsWith(GENERATED_LABEL),
+  );
+}
+
+/** What the viewer must be told about the voice and any generated pictures in these scenes. */
+export function disclosureLine(scenes: Script["scenes"]): string {
+  const visuals = scenes.map((s) => s.visual);
+  const generated =
+    values(visuals, "label").includes(GENERATED_LABEL) || values(visuals, "credit").some((c) => c.startsWith(GENERATED_LABEL));
+  return `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations; they are not footage of real events." : ""}`;
+}
+
 export function describeVideo(script: Script, timeline: Timeline): string {
   const chapters = script.scenes.flatMap((scene, i) =>
     scene.chapter && scene.chapter !== script.scenes[i - 1]?.chapter
       ? [`${stamp(timeline.scenes[i]!.startFrame / timeline.fps)} ${scene.chapter}`]
       : [],
   );
-  const visuals = script.scenes.map((s) => s.visual);
-  const labelled = (credit: string) => credit.startsWith(GENERATED_LABEL);
-  const generated = values(visuals, "label").includes(GENERATED_LABEL) || values(visuals, "credit").some(labelled);
-  const credits = [...new Set([...values(visuals, "credit"), ...(script.music?.credit ? [`Music: ${script.music.credit}`] : [])])]
-    .filter((credit) => !labelled(credit));
+  const credits = creditLines(script.scenes, script.music);
 
   const sections = [
     script.title,
@@ -43,7 +55,7 @@ export function describeVideo(script: Script, timeline: Timeline): string {
     chapters.length >= 3 && `Chapters\n${chapters.join("\n")}`,
     script.sources.length > 0 && `Sources\n${script.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n")}`,
     credits.length > 0 && `Footage, images and music\n${credits.map((c) => `- ${c}`).join("\n")}`,
-    `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations; they are not footage of real events." : ""}`,
+    disclosureLine(script.scenes),
   ];
   return `${sections.filter(Boolean).join("\n\n")}\n`;
 }

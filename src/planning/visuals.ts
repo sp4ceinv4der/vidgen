@@ -4,7 +4,10 @@ import { cuesIn, visualSchema, type Visual } from "../render/templates.ts";
 import { landCrossings } from "../render/map.ts";
 
 /** Templates the planner may fill. compare, counter and section draw ships and canals only. */
-export const PLANNABLE = ["title", "map", "timeline", "bars", "statement", "kinetic", "portrait", "brand", "line", "counter", "network", "globe", "unfold", "place"] as const;
+export const PLANNABLE = [
+  "title", "map", "timeline", "bars", "statement", "kinetic", "portrait", "brand", "line", "counter", "network", "globe", "unfold", "place",
+  "flow", "sketch", "morph", "hall", "paper", "stopmotion",
+] as const;
 
 /** Cards that show a real person or a company: the planner names them, and the picture is found afterwards. */
 export const FIGURES = { portrait: "person", brand: "company", place: "place" } as const;
@@ -76,6 +79,18 @@ function claimedNumbers(visual: Visual): string[] {
       return digits(visual.lines.map((l) => l.text).join(" "));
     case "title":
       return digits([visual.title, visual.subtitle ?? ""].join(" "));
+    case "morph":
+      return digits([visual.from.heading, visual.to.heading, visual.caption ?? ""].join(" "));
+    case "flow":
+      return digits([visual.heading, ...visual.stops.map((s) => s.label)].join(" "));
+    case "sketch":
+      return digits([visual.heading, ...visual.parts.map((p) => p.label), ...visual.links.map((l) => l.label ?? "")].join(" "));
+    case "hall":
+      return digits([visual.heading, visual.tag ?? ""].join(" "));
+    case "paper":
+      return digits([...visual.lines, ...visual.body, ...(visual.cover?.lines ?? [])].join(" "));
+    case "stopmotion":
+      return digits([visual.heading ?? "", visual.caption ?? "", ...visual.actors.map((a) => a.sign ?? "")].join(" "));
     default:
       return [];
   }
@@ -113,6 +128,15 @@ export function checkVisual(
   // Added when the video is produced, from what is really in it.
   delete params.press;
   delete params.picture;
+  // Photo cut-outs in a stop-motion scene come from the library too; drawn puppets need none.
+  if (proposal.template === "stopmotion" && Array.isArray(params.actors)) {
+    params.actors = (params.actors as Record<string, unknown>[])
+      .filter((actor) => actor?.kind !== "picture")
+      .map(({ picture: _, motion: __, ...actor }) => actor);
+  }
+  if (proposal.template === "stopmotion" && params.crowd && typeof params.crowd === "object") {
+    delete (params.crowd as Record<string, unknown>).pictures;
+  }
   // A portrait or logo card is found by name once the plan is made; the schema needs a stand-in now.
   if (figure) params.picture = PENDING_PICTURE;
   const parsed = visualSchema.safeParse(clampCues({ ...params, template: proposal.template }, sentences - 1));
@@ -122,6 +146,11 @@ export function checkVisual(
   }
   const visual = parsed.data;
   if (cuesIn(visual).some((cue) => cue >= sentences)) return { problem: "a cue has no sentence" };
+
+  if (visual.template === "sketch") {
+    const loose = visual.links.find((l) => l.from === l.to || l.from >= visual.parts.length || l.to >= visual.parts.length);
+    if (loose) return { problem: `links: an arrow from ${loose.from} to ${loose.to} does not join two of the parts` };
+  }
 
   const known = new Set([...digits(material), ...writtenOut(material)]);
   const invented = claimedNumbers(visual).filter((n) => !known.has(n));

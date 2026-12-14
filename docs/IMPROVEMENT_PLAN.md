@@ -39,6 +39,20 @@ Burned-in subtitles, thumbnail images, Shorts, end screens, sound effects, pause
 pie, density, flow, migration and border-change graphics, parallax on photographs, pronunciation
 overrides, per-scene source records as one exported table.
 
+## Ideas from the Vox motion-graphics notes (2026-12-14)
+
+From `vox-motion-graphics.skill`, a guide to a paid AI-video pipeline that this project does not
+use. Its flat colour fields with halftone, sepia newsprint and paper-texture ideas are now among the
+backgrounds (see `docs/DESIGN_SYSTEM.md`, Collage). Still to consider, for the script and planner:
+
+- **One through-line object**: a single physical metaphor that comes back in every chapter and
+  escalates (a fuse burning down, a balloon being pumped), paid off at the end.
+- **A question hook answered last**: put the question on screen early and hold back the answer.
+- **One reveal shot** the video is remembered by, planned on purpose.
+- **Something lands every few seconds** (a stamp, a snap, a slam), and only one thing is loud at a
+  time; entrances ease out with a slight overshoot.
+- **A spotlight**: one cutout lit while the rest of the frame dims.
+
 ## Limits worth knowing
 
 - Grok clips are made one at a time from text, so people and places will not stay consistent

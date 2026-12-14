@@ -6,7 +6,7 @@ import path from "node:path";
 import { ffmpegPath } from "../ffmpeg.ts";
 import { resolveDataDir, ROOT_DIR } from "../paths.ts";
 import { landRings, landSource, mapData, mapSources } from "./map.ts";
-import { imagesIn, type Visual } from "./templates.ts";
+import { imagesIn, type TemplateId, type Visual } from "./templates.ts";
 
 const require = createRequire(import.meta.url);
 const asset = (name: string) => readFileSync(new URL(`./web/${name}`, import.meta.url), "utf8");
@@ -29,6 +29,37 @@ const fontFile = (name: string, weight: number, style: string) =>
 
 // Browser builds of the map library, in load order.
 const D3 = ["d3-array", "d3-geo"].map((name) => path.join(ROOT_DIR, "node_modules", name, "dist", `${name}.min.js`));
+
+// Animation libraries, loaded only by the templates that use them: GSAP (standard no-charge
+// licence) for timelines, text, line drawing, morphing and motion paths; Rough.js (MIT) for the
+// hand-drawn look; three.js (MIT) for 3D.
+const modules = (...parts: string[]) => path.join(ROOT_DIR, "node_modules", ...parts);
+const GSAP = ["gsap", "SplitText", "DrawSVGPlugin", "MorphSVGPlugin", "MotionPathPlugin"].map((name) => modules("gsap", "dist", `${name}.min.js`));
+const ROUGH = [modules("roughjs", "bundled", "rough.js")];
+/** three.js ships only as ES modules; the page imports them from in-memory URLs, so nothing is fetched. */
+const THREE = [modules("three", "build", "three.core.js"), modules("three", "build", "three.module.js")];
+
+const LIBRARIES: Partial<Record<TemplateId, { files: string[]; icons?: boolean; three?: boolean; desk?: boolean }>> = {
+  morph: { files: GSAP, icons: true },
+  flow: { files: GSAP, icons: true },
+  sketch: { files: [...GSAP, ...ROUGH], icons: true },
+  hall: { files: [...GSAP, ...THREE], three: true },
+  unfold: { files: THREE, three: true, desk: true },
+  paper: { files: THREE, three: true, desk: true },
+};
+
+/** Loads three.js before the template runs: the page's ready() waits for it. */
+function threeLoader(): string[] {
+  const [core, main] = THREE.map((file) => JSON.stringify(readFileSync(file, "utf8")).replaceAll("<", "\\u003c"));
+  return [
+    `window.LIBRARIES = (async () => {
+  const url = (code) => URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+  const core = url(${core});
+  window.THREE = await import(url(${main}.replaceAll("./three.core.js", core)));
+})();`,
+    `{ const run = window.ready; window.ready = async () => { await window.LIBRARIES; return run(); }; }`,
+  ];
+}
 
 export function fontFaces(): string {
   return FONTS.map(([family, name, weight, style]) => {
@@ -89,6 +120,7 @@ export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): st
   };
   // "<" is escaped so text in a script file cannot close the script element.
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
+  const needs = LIBRARIES[visual.template];
   const scripts = [
     ...(isMap || isEarth ? D3.map((file) => readFileSync(file, "utf8")) : []),
     ...(isMap ? [asset("geo.js")] : []),
@@ -96,6 +128,10 @@ export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): st
     asset("runtime.js"),
     asset("collage.js"),
     ...(isEarth ? [asset("earth.js")] : []),
+    ...(needs?.icons ? [asset("icons.js")] : []),
+    ...(needs?.files ?? []).filter((file) => !THREE.includes(file)).map((file) => readFileSync(file, "utf8")),
+    ...(needs?.three ? threeLoader() : []),
+    ...(needs?.desk ? [asset("desk3d.js")] : []),
     asset(`templates/${visual.template}.js`),
   ];
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -124,6 +160,10 @@ export function templateFingerprint(visual: Visual, dataDir = resolveDataDir()):
     hash.update(asset("earth.js")).update(landSource());
     for (const file of D3) hash.update(readFileSync(file));
   }
+  const needs = LIBRARIES[visual.template];
+  if (needs?.icons) hash.update(asset("icons.js"));
+  if (needs?.desk) hash.update(asset("desk3d.js"));
+  for (const file of needs?.files ?? []) hash.update(readFileSync(file));
   if (visual.template === "map") {
     for (const input of [...mapSources(visual.detail), ...D3.map((file) => readFileSync(file))]) hash.update(input);
   }

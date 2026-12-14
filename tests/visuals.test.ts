@@ -10,7 +10,7 @@ import { loadScript } from "../src/production/script.ts";
 import { docGeo, landCrossings, mapData } from "../src/render/map.ts";
 import { templateFingerprint } from "../src/render/page.ts";
 import { PlaywrightSceneRenderer } from "../src/render/renderer.ts";
-import { DESIGN_VERSION, imagesIn, visualSchema } from "../src/render/templates.ts";
+import { DESIGN_VERSION, ICONS, imagesIn, visualSchema } from "../src/render/templates.ts";
 import { fixture, fixtures } from "./fixtures.ts";
 
 const shipped = loadScript(path.join(ROOT_DIR, "content", "suez-canal.json"));
@@ -79,6 +79,12 @@ describe("visual cache inputs", () => {
   test("each template has its own fingerprint, and the design has a version", () => {
     assert.equal(new Set(fixtures.map((v) => templateFingerprint(v))).size, fixtures.length);
     assert.ok(DESIGN_VERSION >= 2);
+  });
+
+  test("the pictograms the schema offers are exactly those the templates can draw", () => {
+    const source = readFileSync(path.join(ROOT_DIR, "src", "render", "web", "icons.js"), "utf8");
+    const drawn = [...source.matchAll(/^  ([a-z]+): "/gm)].map((m) => m[1]);
+    assert.deepEqual([...drawn].sort(), [...ICONS].sort());
   });
 
   test("image paths cannot leave content/images", () => {

@@ -1,8 +1,12 @@
 // A globe drawn by hand (orthographic projection) with the continents on it, for the globe and
 // network templates. The land comes in as window.SCENE.land: rings of [lon, lat].
-window.EARTH = (T, { cx, cy, r }) => {
+window.EARTH = (T, { cx, cy, r, relief }) => {
   const { svg, drawing, colour, scene } = T;
   const RAD = Math.PI / 180;
+  // With a relief picture, the land and sea are painted from it on a canvas under the drawing, and
+  // the drawn continents keep only a faint outline.
+  const layer = relief ? T.relief(relief) : null;
+  const paint = layer ? T.canvas() : null;
   const art = drawing();
   const defs = svg(art, "defs");
   const shade = svg(defs, "radialGradient", { id: "sphere", cx: "38%", cy: "32%", r: "75%" });
@@ -10,9 +14,11 @@ window.EARTH = (T, { cx, cy, r }) => {
   svg(shade, "stop", { offset: "100%", "stop-color": "#08111b" });
   svg(art, "circle", { cx, cy, r: r + 16, fill: "none", stroke: colour.oceanLight, "stroke-width": 2, opacity: 0.3 });
   svg(art, "circle", { cx, cy, r: r + 40, fill: "none", stroke: colour.oceanLight, "stroke-width": 1, opacity: 0.12 });
-  svg(art, "circle", { cx, cy, r, fill: "url(#sphere)" });
-  const grid = svg(art, "g", { fill: "none", stroke: colour.oceanLight, "stroke-width": 1.2, opacity: 0.2 });
-  const landShape = svg(art, "path", { fill: "#34506b", stroke: "#8fb3cc", "stroke-width": 1.6, "stroke-linejoin": "round" });
+  if (!layer) svg(art, "circle", { cx, cy, r, fill: "url(#sphere)" });
+  const grid = svg(art, "g", { fill: "none", stroke: colour.oceanLight, "stroke-width": 1.2, opacity: layer ? 0.12 : 0.2 });
+  const landShape = layer
+    ? svg(art, "path", { fill: "none", stroke: "rgba(220, 235, 245, 0.35)", "stroke-width": 1.2, "stroke-linejoin": "round" })
+    : svg(art, "path", { fill: "#34506b", stroke: "#8fb3cc", "stroke-width": 1.6, "stroke-linejoin": "round" });
   const rim = svg(art, "circle", { cx, cy, r, fill: "none", stroke: "rgba(160,200,230,0.35)", "stroke-width": 3 });
   const gridShape = svg(grid, "path");
   // The map library clips shapes at the horizon properly, however they wrap round the back.
@@ -57,6 +63,10 @@ window.EARTH = (T, { cx, cy, r }) => {
   };
 
   function draw() {
+    if (layer) {
+      paint.clearRect(0, 0, 1920, 1080);
+      paint.drawImage(layer.draw({ centre, at: [cx, cy], radius: r }, { night: true }), 0, 0, 1920, 1080);
+    }
     projection.rotate([-centre[0], -centre[1]]);
     landShape.setAttribute("d", geoPath(land));
     gridShape.setAttribute("d", geoPath(graticule));

@@ -30,6 +30,60 @@ The second form goes wherever a template takes an image.
   for 2 s; a scene that needs more fails with advice.
 - A footage scene is cached, verified and reviewable like any library animation.
 
+### Moving cut-outs
+
+A subject in library footage (a person walking, a car driving, someone shaking a sign) can be cut
+out of every frame, for the `stopmotion` collage:
+
+```sh
+npm run cli -- media motion media/<hash>.mp4 --start 2 --seconds 6
+```
+
+It keeps 12 frames a second, cuts each with the local cut-out model (about ten seconds a frame on
+a laptop CPU), holds the subject still in its cell, and keeps the longest stretch with all of the
+subject in the picture, ended where it loops best. The sheet goes into the library with its
+source's licence and credit, and a description that records its layout. The command prints what
+a `stopmotion` actor (or a crowd picture) takes: `picture` and `motion`. Pictures are taken to face
+right, so one facing left needs `flip` (judge by eye: a camera tracking the subject can make it
+seem to move the other way, and `pace` then means nothing). Footage shot alongside a moving subject, or
+against a plain background, cuts best; crowds come apart and are refused. Look at the sheet before
+using it: the model takes whatever looks most like the main subject, and when people cross the
+edges of the frame that can be a chair in a doorway. Eight seconds of a walker (the default) is
+enough to cross the screen once without the steps repeating; shorter loops show.
+
+### Cast
+
+Cut-outs play the people and vehicles of planned cut-out scenes only once you have looked at
+them and said what they show:
+
+```sh
+npm run cli -- media cast media/<hash>.png --role walker --view side --faces left
+npm run cli -- media cast                      # the cast
+npm run cli -- media cast media/<hash>.png --remove
+```
+
+Roles: `walker` (footage only: a still photograph does not walk), `bystander`, `cheering`,
+`speaker`, `car`, `bus`, `bicycle`, `truck` (fuel trucks, tugs and other airport vehicles), `plane`
+(airliners side on; a recast plane keeps flying, taxiing or standing as planned). View: `side`, `away` (from behind) or `toward`. `faces` is
+the way a side view faces in the picture. When a documentary is produced, each `stopmotion`
+scene whose figures the cast can all play is recast with them (`src/planning/cast.ts`); one it
+cannot play whole keeps its drawn figures, so the two never share a shot. A marching crowd takes
+walkers filmed from the side, or else walks away towards the backdrop with walkers filmed from
+behind in the front row.
+
+## Clouds
+
+```sh
+npm run cli -- media cloud media/<hash>.jpg    # a library photograph of clouds on a blue sky
+```
+
+The cut-out model refuses clouds (they are all soft edge), so `src/media/clouds.ts` lifts them by
+colour instead: each pixel is as clear as it is blue against the photograph's own sky, which keeps
+the wisps and grey undersides. Up to four whole clouds are kept per photograph, each feathered
+apart from its neighbours; one the frame cuts off is left out. Each is registered as a cut-out
+with its source's licence and credit. Cut-out scenes take them in `clouds` (see
+`docs/DESIGN_SYSTEM.md`).
+
 ## Background music
 
 Add a track you have the right to use, then choose it beside "Produce video":

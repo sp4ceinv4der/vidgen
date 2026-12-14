@@ -305,6 +305,20 @@ export const media = sqliteTable("media", {
   createdAt: integer("created_at").notNull(),
 });
 
+/**
+ * Library cut-outs the owner has looked at and cast for cut-out animation: what part each plays,
+ * from which side it is seen, and which way it faces. Only these replace drawn figures.
+ */
+export const castMembers = sqliteTable("cast_members", {
+  hash: text("hash")
+    .primaryKey()
+    .references(() => media.hash, { onDelete: "cascade" }),
+  role: text("role", { enum: ["walker", "bystander", "cheering", "speaker", "car", "bus", "bicycle", "truck", "plane"] }).notNull(),
+  view: text("view", { enum: ["side", "away", "toward"] }).notNull(),
+  faces: text("faces", { enum: ["left", "right"] }).notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).$type<unknown>().notNull(),

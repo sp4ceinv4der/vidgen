@@ -3,7 +3,7 @@ window.TEMPLATES.globe = (T) => {
   stage.classList.add("dark");
   fit(header(visual, { width: 800 }).querySelector(".h1"), 300, 44);
 
-  const earth = window.EARTH(T, { cx: 1290, cy: 545, r: 450 });
+  const earth = window.EARTH(T, { cx: 1290, cy: 545, r: 450, relief: visual.relief?.file });
   const places = visual.places;
   const when = places.map((p) => at(p.cue));
   const links = svg(earth.over, "g", { fill: "none", "stroke-linecap": "round" });

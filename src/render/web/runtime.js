@@ -250,11 +250,14 @@ window.TEMPLATES = {};
     await Promise.all([...document.fonts].map((face) => face.load()));
     // Templates may size layouts from the pictures, so load those first.
     scene.sizes = {};
+    // Kept decoded, for templates that read a picture's pixels.
+    scene.decoded = {};
     for (const [file, url] of Object.entries(scene.images)) {
       const image = new Image();
       image.src = url;
       await image.decode();
       scene.sizes[file] = [image.naturalWidth, image.naturalHeight];
+      scene.decoded[file] = image;
     }
     window.TEMPLATES[visual.template](toolkit);
     grain(stage.classList.contains("dark") ? 0.07 : 0.11);

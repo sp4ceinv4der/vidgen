@@ -119,7 +119,68 @@ Values live in `src/render/web/design.js` (colour, motion) and `src/render/web/s
 Drawn by `src/render/web/collage.js`, seeded from the scene's parameters. No outside artwork.
 
 - Cards (`kinetic`, `statement`, `outro`) lie on a backdrop: a newspaper page, a dark one, or
-  cuttings on a coloured desk. Text that must be read sits on a torn scrap, never on newsprint.
+  cuttings on a desk. Text that must be read sits on a torn scrap, never on newsprint.
+- Backgrounds vary from scene to scene, chosen from the scene's own parameters so a scene always
+  looks the same and its neighbours look different (`choose()`; it never shifts the layout).
+  The desk under cuttings, chart sheets and `unfold` is one of ten surfaces drawn in code: a dusk
+  gradient; flat navy, warm yellow or coral fields with a halftone sweep; aged sepia newsprint; a
+  wooden desk, cork board, concrete, a green cutting mat or kraft paper. Full-frame paper is graph
+  paper, plain, a dot grid, a ruled notebook page or sepia newsprint (`artifact` and others).
+- All paper is crumpled the same way (`creases()`): long, nearly straight creases at three sizes
+  that cross and fade out at their ends, broad panels tilting each their own way, and fine
+  crinkles, lit from the top left, with a dark line along valleys and a light one on ridges.
+- `unfold` is drawn in 3D (three.js) with the same creases: a ball tossed onto the desk that
+  slides, bounces and spins, then opens in stages (a looser ball, a sheet with its edges still
+  curled, flat) while the creases shrink to the faint folds a smoothed sheet keeps. The back of
+  the sheet is blank, the print showing faintly through; it casts real shadows on the desk.
+- `paper` moves a sheet on the same 3D desk (`desk3d.js`, shared with `unfold`): `fold`, a letter
+  folded in three slides in and opens, keeping its creases; `tear`, a cover page rips along a
+  ragged line with white fibres and the halves pull apart; `flip`, a cover page curls over from
+  the corner. Each reveals the printed page underneath. One a chapter at most.
+- `stopmotion` is the Vox-style cut-out collage in motion. Every piece is paper: a white cut edge,
+  a drop shadow, a dot screen and fibres, brass pins at the joints. Poses change 12 times a second
+  (`rate: "threes"`: 8), each held frame nudged a pixel or two as if placed by hand, so it reads as
+  frame-by-frame animation, not smooth motion. A background photograph is printed in two inks
+  (`tone`) with a coarse halftone; without one, a paper street is drawn. Photo cut-outs come from
+  the media library (pictures with `cutout: true`); the planner uses drawn puppets only. A `crowd`
+  of up to 40 marches or stands in rows behind the actors, one in three with a placard; the
+  `square` setting is a civic plaza before a generic domed hall (no real building). Placards carry
+  only what the script says people demanded.
+  The closest to the reference collage shorts is all photographs: a `crowd` built from library
+  cut-outs (`crowd.pictures`, people seen from behind read best), bobbing and pumping out of step
+  in three rows at the foot of the frame, placards raised evenly across it at alternating heights,
+  and a few named cut-outs in front (a speaker with a megaphone, a face to camera, a car passing).
+  Each cut-out is printed `colour`, `mono` or `duotone` (`print`) with a dot screen, grain and a
+  white edge; `height` sizes it and `flip` mirrors a photograph that faces against its travel.
+  Named actors always draw over a photo crowd, and in one lane what passes goes in front of who
+  stands. For real movement, a picture can be a moving cut-out cut from stock footage
+  (`motion`; see `docs/MEDIA.md`): it walks or drives with the footage's own steps and turning
+  wheels, held at 12 frames a second like the rest, and prints with the same edge and dot screen.
+  Put footage walkers in the crowd's front row, where steps show; a crowd that walks `away`
+  towards the backdrop suits people filmed from behind. Pictures face right; `flip` one that
+  faces left, whichever way it travels. Over a photograph the cast stands on a torn strip laid
+  along its foot (`ground`): a `road` with a kerb and dashes, an apron (`tarmac`) with joints and a
+  yellow guide line, a polished terminal `floor`, or `none` under open sky; nobody stands on a
+  wall or walks on air.
+  For air travel: the `airport` setting (a generic terminal, jet bridges, a control tower, the
+  apron) and `sky` (cloud tops below, clouds drifting past at two speeds, the near ones in front
+  of the planes); a drawn airliner (`kind: "plane"`) and fuel truck (`truck`); and `fly` for
+  planes and photo cut-outs, from an `altitude` (0 on the lane, 1 the top of the frame) eased by
+  `climb` (a take-off is altitude 0, climb 0.6 or more), pitching along its path, with a dashed
+  paper contrail (`trail: false` for none) and a ground shadow only while it is low. A plane that
+  `drive`s taxis; one that `stand`s waits at its stand. Photographs of planes already show their
+  attitude, so they pitch half as far. A take-off or a flight goes over an empty runway or sky:
+  in front of a photographed airliner it reads as two planes colliding (owner's feedback). Clouds are real (`clouds`: cut from photographs of a blue
+  sky, see `docs/MEDIA.md`), drawn without a paper edge so their wisps stay soft, and drift at
+  their own sizes and speeds, mirrored on the second pass; in the sky or over a photograph with
+  `ground: "none"` the near ones pass in front of the planes, while over the ground they keep to
+  the sky above the horizon. A real sky photograph keeps its colours with `tone: "natural"`. A
+  photo crowd shows each picture once, so give as many people as it should hold: the same face
+  twice in one shot gives the collage away. Drawn airliners come in three types (twin-jet, jumbo,
+  regional) so a fleet is not one plane repeated. Library cut-outs used in the samples:
+  `scripts/render-samples.ts` (`stopmotion-collage`, `stopmotion-traffic`, `stopmotion-footage`,
+  `stopmotion-footage-street`, `stopmotion-apron`, `stopmotion-sky-photo`, `stopmotion-terminal`;
+  drawn: `stopmotion-sky`, `stopmotion-airport`).
 - Charts and timelines sit on a clean sheet over the backdrop.
 - Newsprint is set from the documentary's own title, chapter and narration, never invented text.
 - A card may carry a photograph cut from footage the video already shows.
@@ -251,6 +312,15 @@ and historical borders when the story is historical.
 - Text sits on torn notes over the map (a stat on its own note at the bottom left); no sheet
   slides in with the zoom.
 - Routes and ship positions are illustrations. Say so in the `source` line.
+- Printed-chart texture on every map: engraved water lines along the coast (from a zoom of
+  about 2), a fine stipple on the land, a grid whose spacing keeps the same size on screen at any
+  zoom (inked over pale land), and on close views a scale bar of a round distance, computed from
+  the view. Inland close-ups have no rivers or roads in the data: fill them with real places, a
+  `measure` and an `area`, and pull back far enough to take in a coast.
+- `relief`: NASA's Blue Marble shaded relief (public domain, in the media library) painted in place
+  of the flat land and sea, on `map` and `globe`. It is about 10 km a pixel, so on `map` it fades
+  out from zoom 5 to 9 and the flat colours take over. Borders and coasts stay as faint lines over
+  it. Credit it in the description like any picture.
 
 ## Images
 
@@ -275,10 +345,23 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `globe` | night globe with continents turning to named places, arcs between them |
 | `search` | a generic search box typing a query, ranked results appearing; never a real brand's interface |
 | `counter` | one large number with an icon field showing its scale |
-| `section` | cross-section of a waterway: locks against sea level |
-| `kinetic` | one to three lines of large type |
+| `section` | side views of a canal with locks (chambers fill and drain, gates sink, a counter of locks passed) against one cut at sea level, where the ship sails straight through |
+| `kinetic` | one to three lines of large type; `narrows`: seen from above, sand banks close on a channel, container ships queue from both ends behind one turned across it |
 | `statement` | headline, one large figure and supporting points |
 | `outro` | the closing card with the documentary's title |
+| `flow` | a route through two to six pictogram stops; a glowing dot travels it, each stop lighting on its cue |
+| `sketch` | a hand-drawn diagram: parts in a row joined by arrows (cold, hot or ink) with dots flowing along them |
+| `morph` | a pictogram drawn, then turned into another as the headline changes: a belief corrected |
+| `hall` | 3D flight over rows of racks, shipping containers (corrugated, with doors, locking bars and rust) or solar panels, one picked out with a tag |
+| `paper` | a sheet on the desk in 3D: a folded letter opens, a cover tears in two, or a page turns over |
+| `stopmotion` | cut-out paper animation frame by frame: puppets walk, run, wave, point, cheer, shrug or hold a sign; cars, buses, fuel trucks and bicycles pass; airliners fly with a paper contrail, taxi or stand; library photo cut-outs walk, drive, fly, wave, bob, pump or pop in; a crowd of puppets or of photo cut-outs with placards, standing, marching or walking away; cut-outs from footage move with real steps; over a drawn street, a civic square, an airport or open sky, or a photograph printed as a duotone standing on a road, an apron or a terminal floor |
+
+`flow`, `sketch` and `morph` draw from the pictograms in `src/render/web/icons.js` (named in
+`ICONS` in `templates.ts`). These four use animation libraries loaded only for them (see
+`src/render/page.ts`): GSAP under its standard no-charge licence, Rough.js and three.js under MIT.
+Their timelines are paused and set to each frame's time, Rough.js shapes have fixed seeds, and the
+3D scene is a function of time, so every frame can still be drawn on its own. `hall` is the
+slowest to draw (about 0.2 s a frame at 1280x720 on CPU): at most one a chapter.
 
 Parameters are defined in `src/render/templates.ts`.
 

@@ -13,6 +13,14 @@ const schema = z.object({
   clipStyle: z.string().trim().min(1),
   /** Background music, relative to the narration's loudness. */
   music: z.object({ levelDb: z.number().min(-40).max(-6) }),
+  /** Vertical clips cut from each finished video; count 0 makes none. */
+  shorts: z
+    .object({
+      count: z.number().int().min(0).max(10),
+      minSeconds: z.number().min(5),
+      maxSeconds: z.number().max(180),
+    })
+    .default({ count: 3, minSeconds: 15, maxSeconds: 45 }),
 });
 
 export const production = schema.parse(JSON.parse(readFileSync(path.join(ROOT_DIR, "config", "production.json"), "utf8")));

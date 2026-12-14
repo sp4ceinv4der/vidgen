@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, notInArray } from "drizzle-orm";
@@ -29,6 +29,7 @@ import {
 import { production } from "./config.ts";
 import { describeVideo } from "./publish.ts";
 import { findLookalikes, measureSound, reviewProduction, type Measured } from "./quality.ts";
+import { makeShorts, readShorts, SHORTS_VERSION, type MadeShort, type OwnerShort, type ShortSettings } from "./shorts.ts";
 import { estimateVideoBytes, hasMemoryForAnotherStep, removeStalePartials, requireDiskSpace, trackRender } from "./resources.ts";
 import { scriptSchema, type Scene, type Script } from "./script.ts";
 import { buildTimeline, toSrt, type SceneAudio, type Timeline } from "./timeline.ts";
@@ -38,7 +39,8 @@ export const NARRATION_JOB = "narration.generate";
 export const RENDER_JOB = "scene.render";
 export const SEGMENT_JOB = "video.segment";
 export const COMPOSE_JOB = "video.compose";
-const STEP_TYPES = [NARRATION_JOB, RENDER_JOB, SEGMENT_JOB, COMPOSE_JOB];
+export const SHORTS_JOB = "video.shorts";
+const STEP_TYPES = [NARRATION_JOB, RENDER_JOB, SEGMENT_JOB, COMPOSE_JOB, SHORTS_JOB];
 export const PRODUCTION_TYPES = [PRODUCTION_JOB, ...STEP_TYPES];
 const JOB_TYPES = PRODUCTION_TYPES;
 /** Steps that may run several at a time: each works on its own files in its own processes. */
@@ -81,6 +83,8 @@ const segmentJobSchema = stepSchema.extend({
   size: outputSchema.pick({ width: true, height: true }),
   spec: segmentSpecSchema,
 });
+
+const shortsJobSchema = z.object({ projectId: z.string(), videoKey: z.string(), video: z.string(), run: runSchema });
 
 const narrationMetadata = z.object({
   audioSeconds: z.number().positive(),
@@ -497,6 +501,20 @@ function orchestrate(deps: ProductionDeps, pollMs: number): JobHandler {
 
     const inputs = composeInputs(deps, run)!;
     if (findRender(deps, inputs.plan.video)) {
+      if (production.shorts.count > 0 && !(await readShorts(deps.dataDir, projectId, inputs.plan.key))) {
+        const shorts = deps.queue.enqueue(
+          SHORTS_JOB,
+          { projectId, videoKey: inputs.plan.key, video: inputs.plan.video, run },
+          { idempotencyKey: `${SHORTS_JOB}:v${SHORTS_VERSION}:${projectId}:${inputs.plan.key}` },
+        );
+        // The video is finished either way; a failed Short is reported, not a failed production.
+        if (shorts.status === "failed" || shorts.status === "cancelled") {
+          await logLine(deps, projectId, `shorts ${shorts.status}: ${shorts.lastError ?? "no details"}`);
+        } else {
+          if (shorts.status === "succeeded") deps.queue.reopen(shorts.id);
+          return waiting;
+        }
+      }
       await logLine(deps, projectId, `production complete: ${inputs.plan.video}`);
       return { status: "done" };
     }
@@ -622,6 +640,86 @@ export function parallelHandlers(handlers: Record<string, JobHandler>, index: nu
   );
 }
 
+/** The hashtags of the video's publishing ideas, once written. */
+function ideaHashtags(deps: ProductionDeps, projectId: string): string[] {
+  const file = toAbsolute(deps.dataDir, projectRelativePath(projectId, "reports", "publishing-ideas.json"));
+  if (!existsSync(file)) return [];
+  try {
+    const { hashtags } = JSON.parse(readFileSync(file, "utf8")) as { hashtags?: unknown };
+    return Array.isArray(hashtags) ? hashtags.filter((h): h is string => typeof h === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+async function shortsOf(
+  deps: ProductionDeps,
+  { projectId, videoKey, video, run }: { projectId: string; videoKey: string; video: string; run: Run },
+  signal?: AbortSignal,
+  plan?: OwnerShort[],
+  settings: ShortSettings = production.shorts,
+): Promise<MadeShort[]> {
+  const audio = sceneAudio(deps, run);
+  if (!audio) throw new NonRetryableError("The narration of this video is missing, so its Shorts cannot be timed");
+  const timeline = buildTimeline(audio, run.output.fps);
+  await requireDiskSpace(deps.dataDir);
+  const started = Date.now();
+  const made = await makeShorts(
+    deps.dataDir,
+    {
+      projectId,
+      videoKey,
+      video,
+      script: run.script,
+      timeline,
+      audio,
+      narration: audio.map((a) => a.path),
+      hashtags: ideaHashtags(deps, projectId),
+    },
+    settings,
+    { signal, plan, log: (message) => void logLine(deps, projectId, message) },
+  );
+  await logLine(deps, projectId, `${made.length} shorts in ${Date.now() - started}ms`);
+  return made;
+}
+
+/**
+ * Makes the Shorts of a project's latest finished video (or the one named), for videos made
+ * before Shorts were a step. Uses the production run that made it, found by its timeline and
+ * narration, so nothing is rendered again.
+ */
+export async function shortsForRender(
+  deps: ProductionDeps,
+  projectId: string,
+  options: { video?: string; signal?: AbortSignal; plan?: OwnerShort[]; settings?: ShortSettings } = {},
+): Promise<{ video: string; shorts: MadeShort[] }> {
+  const all = deps.db.select().from(renders).where(eq(renders.projectId, projectId)).all();
+  const render = options.video
+    ? all.find((r) => r.relativePath === options.video || r.relativePath.endsWith(`/${options.video}`))
+    : all.sort((a, b) => b.createdAt - a.createdAt).find((r) => existsSync(toAbsolute(deps.dataDir, r.relativePath)));
+  if (!render) throw new Error("This project has no finished video");
+  const made = render.config as { timeline: Timeline; narration: string[] };
+  const runs = deps.queue
+    .list()
+    .filter((j) => j.type === PRODUCTION_JOB && (j.payload as { projectId?: string }).projectId === projectId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .flatMap((j) => {
+      const parsed = runSchema.safeParse(j.payload);
+      return parsed.success ? [parsed.data] : [];
+    });
+  const run = runs.find((candidate) => {
+    const audio = sceneAudio(deps, candidate);
+    return (
+      audio &&
+      JSON.stringify(audio.map((a) => a.path)) === JSON.stringify(made.narration) &&
+      JSON.stringify(buildTimeline(audio, candidate.output.fps)) === JSON.stringify(made.timeline)
+    );
+  });
+  if (!run) throw new Error("The script that made this video was not found, so its sentences cannot be timed");
+  const shorts = await shortsOf(deps, { projectId, videoKey: render.cacheKey, video: render.relativePath, run }, options.signal, options.plan, options.settings);
+  return { video: render.relativePath, shorts };
+}
+
 export function productionHandlers(deps: ProductionDeps, options: { pollMs?: number } = {}): Record<string, JobHandler> {
   return {
     [PRODUCTION_JOB]: orchestrate(deps, options.pollMs ?? 250),
@@ -681,6 +779,13 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
         metadata: { frames: segmentFrames(spec), ...size, fps: spec.fps },
       });
       await logLine(deps, projectId, `segment ${sceneId}: ${segmentFrames(spec)} frames in ${Date.now() - started}ms`);
+      return { status: "done" };
+    },
+
+    [SHORTS_JOB]: async ({ job, signal, cancelRequested }) => {
+      if (cancelRequested) return { status: "cancelled" };
+      const { projectId, videoKey, video, run } = shortsJobSchema.parse(job.payload);
+      await shortsOf(deps, { projectId, videoKey, video, run }, signal);
       return { status: "done" };
     },
 

@@ -39,61 +39,106 @@
   }
 
   /**
-   * The folds, as two maps in sheet space: shadow (warm dark, with alpha) and light (cream, with
-   * alpha). A sheet of crumpled paper is a height field built from flat-topped facets of three
-   * sizes (large panels, middling ones, small ones), each bevelled down to a crease where it meets
-   * its neighbour, seen through a warped lens so that the creases wander instead of forming a
-   * honeycomb, with broad swells and fine crinkles on top. Lit from the top left, the slopes give
-   * light and shade; each crease is also darkened where it sinks.
+   * The height of a crumpled sheet `width` by `height` pixels, as a function of position, in
+   * pixels. Real crumpled paper is cut up by long, nearly straight creases that cross each other
+   * and fade out at their ends, leaving broad panels that tilt each their own way, with small
+   * crinkles between. So the height is a sum of crease lines at three sizes (each a valley or a
+   * ridge, sharp along its line and easing out to either side), low-relief faceted crinkles, and a
+   * broad swell. `fine` false leaves out what is too small for a mesh to show.
    */
-  function foldMaps(w, h) {
-    const random = seeded();
-    const vn = noise(random);
-    const clamp = (v) => Math.min(1, Math.max(0, v));
-    const unit = w / 880;
-    const light = (() => { const v = [-0.5, -0.62, 0.6]; const n = Math.hypot(...v); return v.map((q) => q / n); })();
-    const layers = [{ size: 190, weight: 1, cap: 0.3 }, { size: 90, weight: 0.62, cap: 0.34 }, { size: 42, weight: 0.34, cap: 0.4 }].map(({ size, weight, cap }) => {
-      const G = size * unit;
-      const gx = Math.ceil(w / G) + 4, gy = Math.ceil(h / G) + 4;
-      const cells = [];
-      for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) cells.push([(i - 1.5 + random() * 0.9) * G, (j - 1.5 + random() * 0.9) * G]);
-      return { G, gx, cells, weight, cap };
-    });
-    const height = new Float32Array(w * h), crease = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const wx = x + unit * (34 * (vn(x * 0.006 / unit + 4, y * 0.006 / unit) - 0.5) + 9 * (vn(x * 0.03 / unit, y * 0.03 / unit + 7) - 0.5));
-        const wy = y + unit * (34 * (vn(x * 0.006 / unit, y * 0.006 / unit + 9) - 0.5) + 9 * (vn(x * 0.03 / unit + 3, y * 0.03 / unit) - 0.5));
-        let total = 0, sunk = 0;
-        for (const { G, gx, cells, weight, cap } of layers) {
-          const ci = Math.floor(wx / G) + 2, cj = Math.floor(wy / G) + 2;
-          let d1 = Infinity, d2 = Infinity;
-          for (let j = cj - 1; j <= cj + 1; j++) {
-            for (let i = ci - 1; i <= ci + 1; i++) {
-              const cell = cells[j * gx + i];
-              if (!cell) continue;
-              const d = (cell[0] - wx) ** 2 + (cell[1] - wy) ** 2;
-              if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-            }
-          }
-          const edge = (Math.sqrt(d2) - Math.sqrt(d1)) / 2;
-          total += weight * Math.min(edge, cap * G);
-          sunk += weight * Math.exp(-edge / (1.1 * unit));
-        }
-        const i = y * w + x;
-        const crinkle = 1 - Math.abs(2 * vn(x * 0.16 / unit, y * 0.16 / unit) - 1);
-        const fine = 1 - Math.abs(2 * vn(x * 0.37 / unit + 40, y * 0.37 / unit) - 1);
-        height[i] = total + unit * (44 * (vn(x * 0.0045 / unit, y * 0.0045 / unit + 15) - 0.5) + 0.9 * crinkle * crinkle + 0.4 * fine * fine);
-        crease[i] = sunk;
+  function creases(width, height = width * 0.5625, rnd = seeded()) {
+    const vn = noise(rnd);
+    const W = width;
+    const lines = [];
+    for (const [count, L0, L1, R0, R1, a0, a1] of [
+      [30, 0.14, 0.5, 0.045, 0.1, 0.1, 0.2],
+      [110, 0.04, 0.16, 0.016, 0.04, 0.08, 0.17],
+      [300, 0.012, 0.045, 0.006, 0.014, 0.06, 0.13],
+    ]) {
+      for (let n = 0; n < count; n++) {
+        const angle = rnd() * Math.PI;
+        const half = W * (L0 + (L1 - L0) * rnd()) / 2;
+        const reach = W * (R0 + (R1 - R0) * rnd());
+        lines.push({
+          cx: (rnd() * 1.2 - 0.1) * W, cy: (rnd() * 1.2 - 0.1) * height,
+          dx: Math.cos(angle), dy: Math.sin(angle), half, reach,
+          depth: (a0 + (a1 - a0) * rnd()) * reach * (rnd() < 0.6 ? -1 : 1),
+          small: R1 < 0.02,
+        });
       }
     }
-    const dark = new ImageData(w, h), bright = new ImageData(w, h);
-    const lit = new Float32Array(w * h);
+    // Each line is listed in the cells its reach covers, so a point looks only at lines near it.
+    const B = W * 0.05, cols = Math.ceil(W / B) + 1, rows = Math.ceil(height / B) + 1;
+    const cells = Array.from({ length: cols * rows }, () => []);
+    lines.forEach((line, index) => {
+      const ex = Math.abs(line.dx) * line.half + line.reach, ey = Math.abs(line.dy) * line.half + line.reach;
+      for (let j = Math.max(0, Math.floor((line.cy - ey) / B)); j <= Math.min(rows - 1, Math.floor((line.cy + ey) / B)); j++) {
+        for (let i = Math.max(0, Math.floor((line.cx - ex) / B)); i <= Math.min(cols - 1, Math.floor((line.cx + ex) / B)); i++) cells[j * cols + i].push(index);
+      }
+    });
+    // Crinkles: two triangulated grids of random heights, at a low relief.
+    const facets = [0.03, 0.014].map((scale, o) => {
+      const G = W * scale;
+      const angle = rnd() * Math.PI;
+      const span = Math.ceil((3.2 * W) / G) + 6;
+      const heights = Float32Array.from({ length: span * span }, () => (rnd() * 2 - 1) * G * [0.05, 0.045][o]);
+      const flips = Uint8Array.from({ length: span * span }, () => (rnd() < 0.5 ? 1 : 0));
+      return { G, cos: Math.cos(angle), sin: Math.sin(angle), span, heights, flips, ox: rnd(), oy: rnd(), bend: G * 0.2, f: 1 / (1.8 * G) };
+    });
+    const swell = W * 0.012, broad = 1 / (W * 0.35);
+    return (x, y, fine = true) => {
+      let total = swell * (vn(x * broad + 3, y * broad + 5) - 0.5) * 2;
+      const cell = cells[Math.min(rows - 1, Math.max(0, Math.floor(y / B))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / B)))];
+      for (const index of cell) {
+        const line = lines[index];
+        if (!fine && line.small) continue;
+        const px = x - line.cx, py = y - line.cy;
+        const across = Math.abs(px * line.dy - py * line.dx);
+        if (across >= line.reach) continue;
+        const along = Math.abs(px * line.dx + py * line.dy);
+        if (along >= line.half) continue;
+        const end = Math.min(1, (line.half - along) / (0.4 * line.half));
+        const u = 1 - across / line.reach;
+        total += line.depth * u * u * end * end * (3 - 2 * end);
+      }
+      if (!fine) return total;
+      for (let o = 0; o < facets.length; o++) {
+        const { G, cos, sin, span, heights, flips, ox, oy, bend, f } = facets[o];
+        const wx = x + bend * (vn(x * f + o * 17, y * f) - 0.5) * 2;
+        const wy = y + bend * (vn(x * f, y * f + o * 29) - 0.5) * 2;
+        const qx = (wx * cos + wy * sin) / G + ox + span / 2, qy = (wy * cos - wx * sin) / G + oy + span / 2;
+        const i = Math.floor(qx), j = Math.floor(qy), fx = qx - i, fy = qy - j;
+        const k = j * span + i;
+        const h00 = heights[k], h10 = heights[k + 1], h01 = heights[k + span], h11 = heights[k + span + 1];
+        if (flips[k]) {
+          total += fx + fy < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fy : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fy);
+        } else {
+          total += fx > fy ? h00 + (h10 - h00) * fx + (h11 - h10) * fy : h00 + (h11 - h01) * fx + (h01 - h00) * fy;
+        }
+      }
+      return total;
+    };
+  }
+
+  /**
+   * The folds, as two maps in sheet space: shadow (warm dark, with alpha) and light (cream, with
+   * alpha). Facets of the crease field are lit from the top left, so each takes one flat tone and
+   * the tone changes sharply at a crease; valleys also carry a thin dark line and ridges a thin
+   * light one, as the creases of a real sheet do.
+   */
+  function foldMaps(w, h) {
+    const height = creases(w, h);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    const field = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) field[y * w + x] = height(x, y);
+    const light = (() => { const v = [-0.55, -0.62, 0.56]; const n = Math.hypot(...v); return v.map((q) => q / n); })();
+    const lit = new Float32Array(w * h), bend = new Float32Array(w * h);
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
         const i = y * w + x;
-        const gx = (height[i + 1] - height[i - 1]) * 0.5 / unit * 0.55, gy = (height[i + w] - height[i - w]) * 0.5 / unit * 0.55;
+        const gx = (field[i + 1] - field[i - 1]) * 0.5, gy = (field[i + w] - field[i - w]) * 0.5;
         lit[i] = (-gx * light[0] - gy * light[1] + light[2]) / Math.sqrt(1 + gx * gx + gy * gy);
+        bend[i] = field[i + 1] + field[i - 1] + field[i + w] + field[i - w] - 4 * field[i];
       }
     }
     let mean = 0;
@@ -102,10 +147,13 @@
     let spread = 0;
     for (const v of lit) spread += (v - mean) ** 2;
     spread = Math.sqrt(spread / lit.length) || 1;
+    const sharp = w / 1920;
+    const dark = new ImageData(w, h), bright = new ImageData(w, h);
     for (let i = 0; i < lit.length; i++) {
       const z = (lit[i] - mean) / spread;
-      const shadow = clamp(0.04 + 0.3 * Math.max(0, -z) + 0.4 * clamp(crease[i]));
-      const glow = clamp(0.26 * Math.max(0, z));
+      const valley = clamp(bend[i] * 0.9 / sharp), ridge = clamp(-bend[i] * 0.7 / sharp);
+      const shadow = clamp(0.03 + 0.2 * Math.max(0, -z) + 0.4 * valley);
+      const glow = clamp(0.2 * Math.max(0, z) + 0.45 * ridge);
       const k = i * 4;
       dark.data[k] = 46; dark.data[k + 1] = 34; dark.data[k + 2] = 22; dark.data[k + 3] = Math.round(shadow * 255 * 0.85);
       bright.data[k] = 255; bright.data[k + 1] = 253; bright.data[k + 2] = 246; bright.data[k + 3] = Math.round(glow * 255 * 0.9);
@@ -125,7 +173,8 @@
    * it never goes fully flat.
    */
   function wrinkle(parent, width, height, { rest = 0.65 } = {}) {
-    const maps = foldMaps(Math.round(width / 2), Math.round(height / 2));
+    // Full size, so the creases stay sharp.
+    const maps = foldMaps(Math.round(width), Math.round(height));
     const layers = [maps.dark, maps.bright].map((texture, i) => {
       Object.assign(texture.style, { position: "absolute", left: "0", top: "0", width: `${width}px`, height: `${height}px` });
       parent.appendChild(texture);
@@ -143,15 +192,28 @@
     return layers;
   }
 
-  /** Creased off-white paper, ruled as graph paper. Call before anything else is added. */
-  function paper(parent = stage) {
+  /** A choice private to the scene: the same scene always gets the same one, and drawing it never moves the layout. */
+  function choose(salt, options) {
+    let state = 2166136261;
+    for (const c of salt + JSON.stringify(visual)) state = Math.imul(state ^ c.charCodeAt(0), 16777619) >>> 0;
+    state = Math.imul(state ^ (state >>> 13), 0x5bd1e995) >>> 0;
+    return options[((state ^ (state >>> 15)) >>> 0) % options.length];
+  }
+
+  const PAPERS = ["graph", "plain", "dots", "lined", "sepia"];
+  /**
+   * A creased sheet of paper filling the frame: graph paper, plain, a dot grid, a ruled notebook
+   * page or aged sepia newsprint, chosen per scene. Call before anything else is added.
+   */
+  function paper(parent = stage, kind = choose("paper", PAPERS)) {
     const g = canvas(parent);
-    g.fillStyle = colour.paper;
+    g.fillStyle = kind === "sepia" ? "#e3d3b0" : kind === "plain" ? "#f2ece0" : colour.paper;
     g.fillRect(0, 0, 1920, 1080);
-    // The warm stains of the unfold sheet; the folds themselves come from wrinkle().
-    for (let i = 0; i < 40; i++) {
+    // Warm stains; the folds themselves come from wrinkle().
+    for (let i = 0; i < (kind === "sepia" ? 70 : 40); i++) {
       const blot = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-      blot.addColorStop(0, `rgba(120, 95, 50, ${between(0.02, 0.05)})`);
+      const tone = kind === "sepia" ? between(0.04, 0.1) : between(0.02, 0.05);
+      blot.addColorStop(0, `rgba(120, 95, 50, ${tone})`);
       blot.addColorStop(1, "rgba(120, 95, 50, 0)");
       g.save();
       g.translate(between(0, 1920), between(0, 1080));
@@ -163,15 +225,149 @@
       g.restore();
     }
     g.filter = "none";
-    g.fillStyle = "rgba(60, 74, 96, 0.1)";
-    for (let x = 24; x < 1920; x += 48) g.fillRect(x, 0, 1.5, 1080);
-    for (let y = 12; y < 1080; y += 48) g.fillRect(0, y, 1920, 1.5);
+    if (kind === "graph") {
+      g.fillStyle = "rgba(60, 74, 96, 0.1)";
+      for (let x = 24; x < 1920; x += 48) g.fillRect(x, 0, 1.5, 1080);
+      for (let y = 12; y < 1080; y += 48) g.fillRect(0, y, 1920, 1.5);
+    } else if (kind === "dots") {
+      g.fillStyle = "rgba(60, 74, 96, 0.28)";
+      for (let x = 30; x < 1920; x += 40) for (let y = 30; y < 1080; y += 40) g.fillRect(x - 1.5, y - 1.5, 3, 3);
+    } else if (kind === "lined") {
+      g.fillStyle = "rgba(70, 110, 170, 0.22)";
+      for (let y = 96; y < 1080; y += 54) g.fillRect(0, y, 1920, 2);
+      g.fillStyle = "rgba(220, 80, 70, 0.32)";
+      g.fillRect(150, 0, 2, 1080);
+    } else if (kind === "sepia") {
+      // Old newsprint: faint columns of type, printed and faded.
+      const r = seeded();
+      g.fillStyle = "rgba(70, 50, 25, 0.07)";
+      for (let column = 0; column < 7; column++) {
+        for (let y = 40; y < 1060; y += 15) {
+          if (r() < 0.06) continue;
+          g.fillRect(40 + column * 270, y, column === 6 ? 200 : 200 + 40 * r(), 5);
+        }
+      }
+    }
     const shade = g.createRadialGradient(960, 540, 500, 960, 540, 1200);
     shade.addColorStop(0, "rgba(80, 60, 30, 0)");
-    shade.addColorStop(1, "rgba(80, 60, 30, 0.22)");
+    shade.addColorStop(1, `rgba(80, 60, 30, ${kind === "sepia" ? 0.38 : 0.22})`);
     g.fillStyle = shade;
     g.fillRect(0, 0, 1920, 1080);
     wrinkle(parent, 1920, 1080);
+    return kind;
+  }
+
+  const SURFACES = ["dusk", "navy", "yellow", "coral", "sepia", "wood", "cork", "concrete", "mat", "kraft"];
+  /**
+   * What the paper lies on, as a canvas `w` by `h`: a dusk gradient; a flat colour field (navy,
+   * warm yellow, coral) with a halftone sweep; aged sepia newsprint; or a real surface (a wooden
+   * desk, a cork board, concrete, a green cutting mat, kraft paper). Chosen per scene.
+   */
+  function surface(kind = choose("surface", SURFACES), w = 1920, h = 1080) {
+    const out = document.createElement("canvas");
+    out.width = w; out.height = h;
+    const g = out.getContext("2d");
+    const rnd = seeded();
+    const vn = noise(rnd);
+    const fbm = (x, y) => 0.55 * vn(x, y) + 0.3 * vn(x * 2.1 + 7, y * 2.1) + 0.15 * vn(x * 4.3, y * 4.3 + 3);
+    /** Fills the canvas pixel by pixel at half size, then scales it up: these are out-of-focus backgrounds. */
+    const pixels = (shade) => {
+      const sw = Math.ceil(w / 2), sh = Math.ceil(h / 2);
+      const small = document.createElement("canvas");
+      small.width = sw; small.height = sh;
+      const c = small.getContext("2d");
+      const image = c.createImageData(sw, sh);
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const [r, gr, b] = shade(x * 2, y * 2);
+          const k = (y * sw + x) * 4;
+          image.data[k] = r; image.data[k + 1] = gr; image.data[k + 2] = b; image.data[k + 3] = 255;
+        }
+      }
+      c.putImageData(image, 0, 0);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(small, 0, 0, w, h);
+    };
+    const mix = (a, b, p) => a.map((v, i) => v + (b[i] - v) * p);
+    const halftone = (ink, alpha) => {
+      // Dots that swell towards one corner, as in a printed gradient.
+      const [fx, fy] = [rnd() < 0.5 ? 0 : w, rnd() < 0.5 ? 0 : h];
+      g.fillStyle = ink;
+      g.globalAlpha = alpha;
+      for (let y = 0; y < h + 24; y += 22) {
+        for (let x = (y / 22) % 2 ? 11 : 0; x < w + 24; x += 22) {
+          const r = 9 * Math.max(0, 1 - Math.hypot(x - fx, y - fy) / (w * 0.8));
+          if (r < 0.6) continue;
+          g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        }
+      }
+      g.globalAlpha = 1;
+    };
+    const flat = (base, ink) => {
+      g.fillStyle = base;
+      g.fillRect(0, 0, w, h);
+      halftone(ink, 0.5);
+    };
+    if (kind === "dusk") {
+      const sky = g.createLinearGradient(0, 0, w, h);
+      sky.addColorStop(0, "#3b1240"); sky.addColorStop(0.48, "#141b3d"); sky.addColorStop(1, "#0b2a52");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, w, h);
+    } else if (kind === "navy") flat("#1d2b4f", "#2c3f6b");
+    else if (kind === "yellow") flat(colour.highlight, "#e0a722");
+    else if (kind === "coral") flat("#ef7f62", "#d9664a");
+    else if (kind === "sepia") {
+      pixels((x, y) => mix([196, 170, 124], [228, 211, 172], fbm(x / 260, y / 260)).map((v) => v * (0.94 + 0.06 * vn(x / 9, y / 9))));
+      g.fillStyle = "rgba(60, 40, 20, 0.09)";
+      for (let column = 0; column < 8; column++) for (let y = 60; y < h; y += 16) g.fillRect(30 + column * 250, y, 180 + 45 * rnd(), 5);
+    } else if (kind === "wood") {
+      const boards = Array.from({ length: Math.ceil(h / 190) + 1 }, () => ({ tint: rnd() * 0.5 - 0.25, phase: rnd() * 40 }));
+      pixels((x, y) => {
+        const row = Math.floor(y / 190), board = boards[row];
+        const local = y - row * 190;
+        const grain = local * 0.09 + 9 * fbm(x / 520 + board.phase, local / 60) + board.phase;
+        const ring = 0.5 + 0.5 * Math.sin(grain * 2.2);
+        const streak = vn(x / 140 + board.phase, y / 2.5);
+        const base = mix([58, 34, 20], [118, 74, 42], 0.35 + 0.35 * ring * ring + 0.2 * streak + board.tint);
+        return local < 3 ? base.map((v) => v * 0.45) : base;
+      });
+    } else if (kind === "cork") {
+      pixels((x, y) => {
+        const grit = vn(x / 3.1, y / 3.1), clump = fbm(x / 40, y / 40);
+        const base = mix([132, 92, 52], [196, 150, 98], 0.25 + 0.5 * grit + 0.25 * clump);
+        return grit > 0.86 ? base.map((v) => v * 0.6) : base;
+      });
+    } else if (kind === "concrete") {
+      pixels((x, y) => {
+        const v = 0.55 * fbm(x / 300, y / 300) + 0.3 * vn(x / 12, y / 12) + 0.15 * vn(x / 3, y / 3);
+        const pit = vn(x / 5 + 40, y / 5) > 0.93 ? 0.7 : 1;
+        return mix([112, 110, 106], [170, 167, 160], v).map((c) => c * pit);
+      });
+    } else if (kind === "mat") {
+      pixels((x, y) => mix([34, 92, 70], [50, 118, 90], fbm(x / 400, y / 400)));
+      g.strokeStyle = "rgba(190, 235, 210, 0.28)";
+      for (let x = 0; x < w; x += 36) { g.lineWidth = x % 180 ? 1 : 2.5; g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, h); g.stroke(); }
+      for (let y = 0; y < h; y += 36) { g.lineWidth = y % 180 ? 1 : 2.5; g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); g.stroke(); }
+      g.lineWidth = 1.5;
+      g.strokeStyle = "rgba(190, 235, 210, 0.18)";
+      for (let x = -h; x < w; x += 360) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.stroke(); }
+    } else {
+      pixels((x, y) => mix([150, 108, 64], [196, 150, 100], 0.6 * fbm(x / 180, y / 180) + 0.4 * vn(x / 4, y / 1.2)));
+      g.lineWidth = 1;
+      for (let i = 0; i < 2600; i++) {
+        const [x, y, a, l] = [rnd() * w, rnd() * h, rnd() * Math.PI, 6 + rnd() * 22];
+        g.strokeStyle = rnd() < 0.5 ? "rgba(90, 55, 25, 0.18)" : "rgba(235, 205, 160, 0.2)";
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + l * Math.cos(a), y + l * Math.sin(a)); g.stroke();
+      }
+    }
+    // Light falls off towards the edges of the desk.
+    const vignette = g.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.68);
+    vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vignette.addColorStop(1, `rgba(0, 0, 0, ${["yellow", "coral"].includes(kind) ? 0.18 : 0.42})`);
+    g.fillStyle = vignette;
+    g.fillRect(0, 0, w, h);
+    out.dataset.kind = kind;
+    return out;
   }
 
   /** The outline of a piece torn from a sheet, as a clip path that follows the box's size. */
@@ -420,6 +616,9 @@
       return sheet;
     };
     if (tone === "desk") {
+      const desk = surface(undefined, 2080, 1240);
+      desk.className = "surface";
+      layer.prepend(desk);
       page({ left: -90, top: -60, width: 760, height: 520, transform: "rotate(-5deg)" }, 3, true);
       page({ left: 1330, top: 640, width: 700, height: 560, transform: "rotate(6deg)" }, 3, false);
       page({ left: 1450, top: -150, width: 560, height: 420, transform: "rotate(9deg)" }, 2, false);
@@ -535,5 +734,101 @@
     return mount;
   };
 
-  Object.assign(T, { foldMaps, random, between, paper, torn, chip, tape, drop, push, stroke, circle, underline, arrow, pins, ornaments, backdrop, sheet, cutting });
+  /**
+   * Shaded relief of the whole Earth from an equirectangular picture (longitude -180 to 180 across,
+   * latitude 90 to -90 down), drawn for a globe or a flat Mercator view. Each frame is worked out at
+   * half the output size, pixel by pixel, and handed back as a canvas to lay over the frame.
+   */
+  function relief(file) {
+    const image = T.scene.decoded?.[file];
+    if (!image) return null;
+    const W = image.naturalWidth;
+    const H = image.naturalHeight;
+    const source = document.createElement("canvas");
+    source.width = W;
+    source.height = H;
+    const sc = source.getContext("2d", { willReadFrequently: true });
+    sc.drawImage(image, 0, 0);
+    const data = sc.getImageData(0, 0, W, H).data;
+    const OW = 960;
+    const OH = 540;
+    const S = 1920 / OW;
+    const out = document.createElement("canvas");
+    out.width = OW;
+    out.height = OH;
+    const oc = out.getContext("2d");
+    const frame = oc.createImageData(OW, OH);
+    const px = frame.data;
+    const RAD = Math.PI / 180;
+
+    /** Writes the picture's colour at a place into pixel i, scaled by light. */
+    function sample(lon, lat, i, light, alpha) {
+      let u = ((lon / (2 * Math.PI) + 0.5) % 1 + 1) % 1 * W - 0.5;
+      const v = Math.min(H - 1.001, Math.max(0, (0.5 - lat / Math.PI) * H - 0.5));
+      if (u < 0) u += W;
+      const x0 = Math.floor(u);
+      const y0 = Math.floor(v);
+      const fx = u - x0;
+      const fy = v - y0;
+      const x1 = (x0 + 1) % W;
+      const y1 = Math.min(H - 1, y0 + 1);
+      const a = (y0 * W + x0) * 4;
+      const b = (y0 * W + x1) * 4;
+      const c = (y1 * W + x0) * 4;
+      const d = (y1 * W + x1) * 4;
+      for (let k = 0; k < 3; k++) {
+        const top = data[a + k] + (data[b + k] - data[a + k]) * fx;
+        const bottom = data[c + k] + (data[d + k] - data[c + k]) * fx;
+        px[i + k] = (top + (bottom - top) * fy) * light;
+      }
+      px[i + 3] = alpha;
+    }
+
+    return {
+      canvas: out,
+      /**
+       * view: the centre [lon, lat] in degrees, the screen centre and the radius in pixels (the
+       * projection's scale). night darkens the side away from a sun at the upper left.
+       */
+      draw({ flat = false, centre, at, radius }, { night = false } = {}) {
+        px.fill(0);
+        const [lon0, lat0] = [centre[0] * RAD, centre[1] * RAD];
+        const sinF0 = Math.sin(lat0);
+        const cosF0 = Math.cos(lat0);
+        const yc = Math.log(Math.tan(Math.PI / 4 + lat0 / 2));
+        // Sun direction in view space: from the upper left, a little towards the viewer.
+        const sun = [-0.55, 0.5, 0.67];
+        for (let j = 0; j < OH; j++) {
+          const sy = (j + 0.5) * S;
+          for (let i = 0; i < OW; i++) {
+            const sx = (i + 0.5) * S;
+            const p = (j * OW + i) * 4;
+            if (flat) {
+              const lon = lon0 + (sx - at[0]) / radius;
+              const lat = 2 * Math.atan(Math.exp(yc - (sy - at[1]) / radius)) - Math.PI / 2;
+              sample(lon, lat, p, 1, 255);
+              continue;
+            }
+            const x = (sx - at[0]) / radius;
+            const y = (at[1] - sy) / radius;
+            const rho = x * x + y * y;
+            if (rho > 1) continue;
+            const z = Math.sqrt(1 - rho);
+            const lat = Math.asin(z * sinF0 + y * cosF0);
+            const lon = lon0 + Math.atan2(x, z * cosF0 - y * sinF0);
+            // Darker towards the rim, so the globe reads as round; at night, a terminator too.
+            let light = 0.62 + 0.38 * z;
+            if (night) light *= 0.28 + 0.9 * Math.max(0, x * sun[0] + y * sun[1] + z * sun[2]);
+            // A soft edge, a pixel wide.
+            const edge = Math.min(1, (1 - Math.sqrt(rho)) * radius / S);
+            sample(lon, lat, p, light, 255 * edge);
+          }
+        }
+        oc.putImageData(frame, 0, 0);
+        return out;
+      },
+    };
+  }
+
+  Object.assign(T, { relief, foldMaps, creases, surface, choose, random, between, paper, torn, chip, tape, drop, push, stroke, circle, underline, arrow, pins, ornaments, backdrop, sheet, cutting });
 })();

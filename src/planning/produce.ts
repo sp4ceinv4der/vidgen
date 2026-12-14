@@ -6,9 +6,11 @@ import { scriptSchema, type Script } from "../production/script.ts";
 import { STAND_IN_TAG } from "../production/quality.ts";
 import { chaptersOf, checkResults } from "../scriptwriting/factcheck.ts";
 import { versionsOf } from "../scriptwriting/editing.ts";
+import { listCast } from "../media/cast.ts";
 import { listMedia } from "../media/library.ts";
 import type { Fact } from "../scriptwriting/model.ts";
 import { getProject } from "../services/projects.ts";
+import { castScenes } from "./cast.ts";
 import { addCutouts } from "./cutouts.ts";
 import { dress, linkMaps, varyMaps } from "./dress.ts";
 import { latestPlan, type PlanningDeps } from "./engine.ts";
@@ -97,7 +99,8 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
     voice: plan.voice,
     sources,
     unverified,
-    scenes: varyMaps(linkMaps(dress([...scenes.map((scene, i) => ({
+    // Drawn figures in cut-out scenes are played by library cut-outs the owner has cast.
+    scenes: castScenes(varyMaps(linkMaps(dress([...scenes.map((scene, i) => ({
       id: scene.key,
       title: scene.data.title,
       chapter: scene.data.chapter,
@@ -108,7 +111,7 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
       visual: scene.data.overlay && scene.data.visual.template === "clip" ? { ...scene.data.visual, overlay: scene.data.overlay } : scene.data.visual,
       transition: scene.data.transition,
       ...(i === 0 && { leadSeconds: 2 }),
-    })), closing(version.title, scenes.at(-1)!.data.chapter, sources.length > 0)], version.title, listMedia(db)))),
+    })), closing(version.title, scenes.at(-1)!.data.chapter, sources.length > 0)], version.title, listMedia(db)))), listCast(db)),
   });
 }
 

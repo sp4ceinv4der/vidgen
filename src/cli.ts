@@ -1,22 +1,29 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Command, InvalidArgumentError } from "commander";
+import { z } from "zod";
 import { createApp } from "./app.ts";
 import { runTool } from "./ffmpeg.ts";
 import { getAnimation, listAnimations, reviewAnimation, type ReviewStatus } from "./library/animations.ts";
 import { getBudgetSettings, getVideoSettings, monthlySpend, projectSpend, setBudgetSettings, setVideoSettings } from "./pricing/budget.ts";
 import { formatUsd, toMicros } from "./pricing/pricing.ts";
-import { productionResult, productionStatus, startProduction } from "./production/pipeline.ts";
+import { productionResult, productionStatus, shortsForRender, startProduction } from "./production/pipeline.ts";
 import { defaultConcurrency, freeDiskBytes, watchResources } from "./production/resources.ts";
 import { loadScript } from "./production/script.ts";
+import { clockRange, type OwnerShort, type TimeRange } from "./production/shorts.ts";
 import type { VideoRequest } from "./providers/types.ts";
 import { landCrossings } from "./render/map.ts";
 import { launchBrowser } from "./render/renderer.ts";
 import { TEMPLATES } from "./render/templates.ts";
 import { projectRelativePath, toAbsolute } from "./paths.ts";
 import { addMedia, LICENCES, listMedia, mediaReference, type MediaInfo } from "./media/library.ts";
+import { castCutout, listCast, ROLES, uncast, VIEWS, type Role, type View } from "./media/cast.ts";
+import { cutMotion, describeMotion } from "./media/motion.ts";
+import { cutClouds } from "./media/clouds.ts";
+import { CUTOUT_PREFIX } from "./planning/cutouts.ts";
 import { approveThumbnailArt, estimateArt, generateThumbnailArt, listThumbnailArt, rejectThumbnailArt } from "./planning/thumbnail-art.ts";
 import { listClips, requestVideo, reviewClip } from "./services/generation.ts";
 import { askSecret } from "./services/secret-prompt.ts";
@@ -29,6 +36,29 @@ function number(value: string): number {
   if (!Number.isFinite(parsed)) throw new InvalidArgumentError("Expected a number.");
   return parsed;
 }
+
+/** "2:44,5:56-6:21": start times, each with an optional end. */
+function clockRanges(value: string): TimeRange[] {
+  try {
+    return value.split(",").map(clockRange);
+  } catch (error) {
+    throw new InvalidArgumentError((error as Error).message);
+  }
+}
+
+/** A JSON file: {"shorts": [{"parts": ["0:01.8-0:28", "0:41-0:51"], "hook", "title", "hashtags"}]} */
+const shortsPlanSchema = z.object({
+  shorts: z
+    .array(
+      z.object({
+        parts: z.array(z.string().transform((text) => clockRange(text))).min(1),
+        hook: z.string().trim().min(1).max(60).optional(),
+        title: z.string().trim().min(1).max(100).optional(),
+        hashtags: z.array(z.string()).max(10).optional(),
+      }),
+    )
+    .min(1),
+});
 
 async function withApp(action: (app: App) => unknown): Promise<void> {
   const app = createApp({ log: (message) => console.log(message) });
@@ -152,6 +182,32 @@ program
       for (const job of status.failed) {
         const { sceneId } = job.payload as { sceneId?: string };
         console.log(`failed     ${job.type} ${sceneId ?? ""}  job ${job.id}\n           ${job.lastError}`);
+      }
+    }),
+  );
+
+program
+  .command("shorts")
+  .description("Cut vertical Shorts from a project's finished video (made after every production too)")
+  .argument("<project>", "project id or slug")
+  .option("--video <file>", "a finished video of the project other than the latest")
+  .option("--at <times>", "start each Short at these times instead of choosing, optionally with an end: 2:44,5:56-6:21", clockRanges)
+  .option("--plan <file>", "a JSON file naming each Short's parts, hook, title and hashtags")
+  .action((id: string, options: { video?: string; at?: TimeRange[]; plan?: string }) =>
+    withApp(async (app) => {
+      const found = listProjects(app.db).find((p) => p.id === id || p.slug === id);
+      if (!found) throw new Error(`Unknown project ${id}`);
+      const stop = new AbortController();
+      process.once("SIGINT", () => stop.abort());
+      const plan: OwnerShort[] | undefined = options.plan
+        ? shortsPlanSchema.parse(JSON.parse(readFileSync(path.resolve(options.plan), "utf8"))).shorts
+        : options.at?.map((range) => ({ parts: [range] }));
+      const { video, shorts } = await shortsForRender(app.production, found.id, { video: options.video, signal: stop.signal, plan });
+      console.log(`from      ${toAbsolute(app.dataDir, video)}`);
+      for (const short of shorts) {
+        console.log(`\n${short.seconds.toFixed(1)}s  ${short.hook.toUpperCase()}  "${short.title}"`);
+        console.log(`video     ${toAbsolute(app.dataDir, short.file)}`);
+        console.log(`text      ${toAbsolute(app.dataDir, short.description)}`);
       }
     }),
   );
@@ -340,6 +396,80 @@ mediaCommand
     withApp(async (app) => {
       if (options.origin === "generated") throw new Error("Generated clips are added with `clips approve`");
       console.log(mediaReference(await addMedia(app, path.resolve(file), options)));
+    }),
+  );
+
+mediaCommand
+  .command("motion")
+  .description("Cut the moving subject out of library footage, frame by frame, for cut-out animation")
+  .argument("<reference>", "library footage, as media/<hash>.mp4")
+  .option("--start <seconds>", "where to start", Number, 0)
+  .option("--seconds <seconds>", "how much to look at: eight gives a walker enough steps to cross the screen once", Number, 8)
+  .action((reference: string, options: { start: number; seconds: number }) =>
+    withApp(async (app) => {
+      const source = listMedia(app.db).find((item) => mediaReference(item) === reference);
+      if (!source || source.kind !== "video") throw new Error(`No library footage ${reference}; see \`media list\``);
+      const segment = app.planning.segmenter;
+      if (!segment) throw new Error("The cut-out model is not available");
+      const cut = await cutMotion(segment, toAbsolute(app.dataDir, source.relativePath), path.join(app.dataDir, "cache", "motion", `${source.hash}-${options.start}.png`), options);
+      if (!cut) throw new Error("No stretch of a second or more shows the whole subject on its own; try another start");
+      // The same work as its source, so the same licence and credit.
+      const sheet = await addMedia(app, cut.file, {
+        origin: source.origin,
+        licence: source.licence,
+        credit: source.credit,
+        sourceUrl: source.sourceUrl ?? undefined,
+        description: describeMotion(cut, source.description),
+      } as MediaInfo);
+      const { frames, columns, rate, pace } = cut;
+      console.log(JSON.stringify({ picture: { file: mediaReference(sheet), credit: sheet.credit, cutout: true }, motion: { frames, columns, rate, pace: Math.round(pace * 100) / 100 } }));
+      console.log("Pictures are taken to face right: set flip if this one faces left. (A camera that tracked it can make it seem to move the other way.)");
+    }),
+  );
+
+mediaCommand
+  .command("cloud")
+  .description("Cut the whole clouds (up to four) out of a library photograph of a blue sky, soft edges and all, to drift across cut-out scenes")
+  .argument("<reference>", "a library photograph, as media/<hash>.jpg")
+  .action((reference: string) =>
+    withApp(async (app) => {
+      const source = listMedia(app.db).find((item) => mediaReference(item) === reference);
+      if (!source || source.kind !== "image") throw new Error(`No library photograph ${reference}; see \`media list\``);
+      const files = await cutClouds(toAbsolute(app.dataDir, source.relativePath), path.join(app.dataDir, "cache", "cutouts", `${source.hash}-cloud.png`));
+      if (!files.length) throw new Error("No whole cloud against a blue sky: the photograph cuts them off, or its sky is not blue");
+      for (const file of files) {
+        // The same work as its source, so the same licence and credit.
+        const cut = await addMedia(app, file, {
+          origin: source.origin,
+          licence: source.licence,
+          credit: source.credit,
+          sourceUrl: source.sourceUrl ?? undefined,
+          description: `${CUTOUT_PREFIX}a cloud from ${source.description}`,
+        } as MediaInfo);
+        console.log(JSON.stringify({ file: mediaReference(cut), credit: cut.credit, cutout: true }));
+      }
+    }),
+  );
+
+mediaCommand
+  .command("cast")
+  .description("Cast a library cut-out you have looked at, so it can play people or vehicles in cut-out scenes; with no reference, list the cast")
+  .argument("[reference]", "the cut-out, as media/<hash>.png")
+  .option("--role <role>", ROLES.join(", "))
+  .option("--view <view>", `${VIEWS.join(", ")}: from the side, from behind or from the front`)
+  .option("--faces <side>", "left or right: which way it faces in the picture (for side views)", "right")
+  .option("--remove", "take it out of the cast")
+  .action((reference: string | undefined, options: { role?: Role; view?: View; faces: string; remove?: boolean }) =>
+    withApp((app) => {
+      if (!reference) {
+        for (const m of listCast(app.db)) console.log(`${m.file}  ${m.role} ${m.view}${m.view === "side" ? ` facing ${m.faces}` : ""}${m.motion ? " (moving)" : ""}`);
+        return;
+      }
+      if (options.remove) return uncast(app.db, reference);
+      const role = z.enum(ROLES).parse(options.role);
+      const view = z.enum(VIEWS).parse(options.view);
+      const faces = z.enum(["left", "right"]).parse(options.faces);
+      castCutout(app.db, reference, { role, view, faces });
     }),
   );
 
