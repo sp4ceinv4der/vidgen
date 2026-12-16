@@ -18,7 +18,7 @@ const sceneSchema = z.object({
   leadSeconds: z.number().min(0).max(10).optional(),
   visual: visualSchema,
   /** How this scene arrives: fade by default, dip through black for a change of mood, wipe to move on in time. */
-  transition: z.enum(["fade", "dip", "wipe"]).default("fade"),
+  transition: z.enum(["fade", "dip", "wipe", "lay"]).default("fade"),
   /** Library metadata; does not affect rendering or reuse. */
   tags: z.array(text).default([]),
 });

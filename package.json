@@ -13,7 +13,9 @@
     "stress": "node tests/stress/long-form.ts",
     "db:generate": "drizzle-kit generate",
     "ui": "vite build web && node src/server/main.ts",
-    "ui:dev": "vite web"
+    "ui:dev": "vite web",
+    "mcp": "node src/mcp/main.ts",
+    "agents": "node src/agents/main.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -21,8 +23,10 @@
     "@fontsource/inter": "^5.3.1",
     "@fontsource/source-serif-4": "^5.3.2",
     "@huggingface/transformers": "^3.8.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.2.0",
     "commander": "^15.1.0",
+    "csv-parse": "^7.0.3",
     "d3-geo": "^3.1.2",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",

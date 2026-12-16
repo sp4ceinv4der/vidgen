@@ -73,7 +73,7 @@ const clipSchema = z.object({ file: z.string(), frames: z.number().int().positiv
 const segmentSpecSchema = z.object({
   fps: z.number(),
   transitionFrames: z.number().int(),
-  transition: z.enum(["fade", "dip", "wipe"]),
+  transition: z.enum(["fade", "dip", "wipe", "lay"]),
   previous: clipSchema.optional(),
   clip: clipSchema,
   last: z.boolean(),
@@ -399,24 +399,30 @@ export function startProduction(deps: ProductionDeps, input: Script, output: Out
     ].map((folder) => toAbsolute(deps.dataDir, folder)),
   );
 
-  // Running a script again retries whatever failed or was cancelled last time.
+  // Running a script again retries the steps that failed last time. Cancelled steps and earlier
+  // runs of the production itself (another size, an older plan) stay as they are: reopening them
+  // would render old plans again, ahead of the scenes that are wanted now. A cancelled step the
+  // new run needs is reopened when the run asks for it (see ensureJob).
   for (const job of deps.queue.list()) {
     const owner = (job.payload as { projectId?: string }).projectId;
-    if (JOB_TYPES.includes(job.type) && owner === projectId && (job.status === "failed" || job.status === "cancelled")) {
+    if (JOB_TYPES.includes(job.type) && job.type !== PRODUCTION_JOB && owner === projectId && job.status === "failed") {
       deps.queue.reopen(job.id);
     }
   }
 
   const run: Run = { projectId, script, output: settings };
   const job = deps.queue.enqueue(PRODUCTION_JOB, run, { idempotencyKey: `production:${projectId}:${hash(run)}` });
-  if (job.status === "succeeded") deps.queue.reopen(job.id);
+  // This run itself: the same size and script, finished or stopped before, is taken up again.
+  if (job.status === "succeeded" || job.status === "failed" || job.status === "cancelled") deps.queue.reopen(job.id);
   return deps.queue.get(job.id)!;
 }
 
 /** Queues a step whose output is missing; throws once that step has failed. */
 function ensureJob(deps: ProductionDeps, type: string, key: string, payload: unknown): Job {
   // "v2": jobs queued by earlier versions carried a different payload.
-  const job = deps.queue.enqueue(type, payload, { idempotencyKey: `${type}:v2:${key}` });
+  let job = deps.queue.enqueue(type, payload, { idempotencyKey: `${type}:v2:${key}` });
+  // Cancelled earlier, needed now: the run asking for it is the reason to do it.
+  if (job.status === "cancelled" && deps.queue.reopen(job.id)) job = deps.queue.get(job.id)!;
   if (job.status === "failed" || job.status === "cancelled") {
     throw new NonRetryableError(`${type} ${job.status}: ${job.lastError ?? "no details"}`);
   }
@@ -740,7 +746,7 @@ export function productionHandlers(deps: ProductionDeps, options: { pollMs?: num
         estimateVideoBytes(step.output.frames, step.output.width, step.output.height),
       );
       const started = Date.now();
-      const { instance, reused } = await trackRender(step.sceneId, () =>
+      const { instance, reused } = await trackRender(`${step.projectId}/${step.sceneId}`, () =>
         obtainAnimation(deps, animation, { description: step.description, tags: step.tags }, signal),
       );
       const left = deps.queue.pending([RENDER_JOB], step.projectId) - 1;

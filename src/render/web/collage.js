@@ -532,13 +532,6 @@
       }
       return 3;
     },
-    burst(box) {
-      const art = drawing(box);
-      for (let i = 0; i < 4; i++) {
-        svg(art, "rect", { x: -130, y: -24, width: 260, height: 48, fill: colour.signal, transform: `rotate(${i * 45})` });
-      }
-      return 6;
-    },
     dots(box) {
       const art = drawing(box);
       for (let x = -9; x <= 9; x++) {

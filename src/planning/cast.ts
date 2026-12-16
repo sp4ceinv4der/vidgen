@@ -19,7 +19,10 @@ function wanted(actor: Actor): { roles: Role[]; moving?: boolean; views: View[] 
   if (VEHICLES.includes(actor.kind)) return { roles: [actor.kind as Role], views: ["side"] };
   if (actor.kind !== "person") return undefined;
   const action = actor.action ?? "walk";
-  if (action === "walk" || action === "run") return { roles: ["walker"], moving: true, views: ["side", "away", "toward"] };
+  // Someone crossing the frame must have been filmed from the side: footage taken from behind or
+  // in front, slid sideways, looks like walking backwards.
+  const crossing = actor.from !== undefined && actor.to !== undefined && actor.from !== actor.to;
+  if (action === "walk" || action === "run") return { roles: ["walker"], moving: true, views: crossing ? ["side"] : ["side", "away", "toward"] };
   if (action === "megaphone") return { roles: ["speaker"], views: ["toward", "side", "away"] };
   if (action === "cheer" || action === "wave") return { roles: ["cheering"], views: ["toward", "side", "away"] };
   if (action === "stand" || action === "point" || action === "shrug") return { roles: ["bystander", "cheering"], views: ["toward", "side", "away"] };
@@ -73,7 +76,7 @@ function recastCrowd(crowd: Crowd, members: CastMember[], turn: number): Crowd |
   // walks away towards the backdrop instead, still on the move.
   const across = walkers(["side"]);
   if (crowd.action === "march" && across.length >= 2) {
-    return { ...crowd, pictures: across.slice(0, 12).map((m) => ({ ...picture(m), motion: { ...m.motion! } })), print: "mono" };
+    return { ...crowd, pictures: across.slice(0, 12).map((m) => ({ ...picture(m), motion: { ...m.motion! }, faces: m.faces })), print: "mono" };
   }
   const away = walkers(["away"]);
   if (away.length < 2) return undefined;
@@ -92,29 +95,56 @@ function recastCrowd(crowd: Crowd, members: CastMember[], turn: number): Crowd |
 }
 
 /** One stop-motion scene recast, or undefined when the cast cannot play all of it. */
-export function recast(visual: StopMotion, members: CastMember[], turn: number): StopMotion | undefined {
+export function recast(visual: StopMotion, members: CastMember[], turn: number, lenient = false): StopMotion | undefined {
   if (visual.actors.some((a) => a.kind === "picture" || a.kind === "placard") || visual.crowd?.pictures.length) return undefined;
+  // Lenient: whoever the cast cannot play leaves the scene, so no drawn figure stands among photographs.
+  const missing = () => (lenient ? "skip" : undefined);
   const crowd = visual.crowd && recastCrowd(visual.crowd, members, turn);
-  if (visual.crowd && !crowd) return undefined;
+  if (visual.crowd && !crowd && !lenient) return undefined;
   const signs = [...(crowd?.signs ?? [])];
   const used = new Set<string>();
   const actors: Actor[] = [];
   for (const actor of visual.actors) {
     // A drawn protester's placard joins the crowd's placards; without a crowd it has no one to hold it.
     if (actor.kind === "person" && actor.action === "sign") {
-      if (!crowd || !actor.sign) return undefined;
+      if (!crowd || !actor.sign) {
+        if (missing()) continue;
+        return undefined;
+      }
       if (signs.length < 6 && !signs.includes(actor.sign)) signs.push(actor.sign);
       continue;
     }
     const want = wanted(actor);
-    if (!want) return undefined;
-    const member = choose(members, want.roles, want.views, turn + actors.length, want.moving).find((m) => !used.has(m.file));
-    if (!member) return undefined;
-    used.add(member.file);
-    actors.push(recastActor(actor, member));
+    if (!want) {
+      if (missing()) continue;
+      return undefined;
+    }
+    // A plane on the ground (taxiing or at its stand) is played only by one photographed on the
+    // ground; one in the air prefers a picture taken in flight.
+    const flying = actor.kind === "plane" && (actor.action ?? "fly") === "fly";
+    const pool = choose(members, want.roles, want.views, turn + actors.length, want.moving)
+      .filter((m) => m.role !== "plane" || flying || !m.airborne)
+      .sort((a, b) => (flying ? Number(!!b.airborne) - Number(!!a.airborne) : 0));
+    const member = pool.find((m) => !used.has(m.file));
+    if (member) {
+      used.add(member.file);
+      actors.push(recastActor(actor, member));
+      continue;
+    }
+    // No one left to walk across: someone standing where the walk would have ended plays the part.
+    const walker = actor.kind === "person" && (actor.action ?? "walk") !== "sign" && want.roles.includes("walker");
+    const stander = walker && choose(members, ["bystander", "cheering"], ["toward", "side", "away"], turn + actors.length).find((m) => !used.has(m.file));
+    if (!stander) {
+      if (missing()) continue;
+      return undefined;
+    }
+    used.add(stander.file);
+    const { from: _, to: __, ...still } = actor;
+    actors.push(recastActor({ ...still, action: "stand", at: Math.min(0.92, Math.max(0.08, actor.to ?? 0.5)) }, stander));
   }
   if (!actors.length && !crowd) return undefined;
-  return { ...visual, actors, ...(crowd && { crowd: { ...crowd, signs } }) };
+  const { crowd: _, ...rest } = visual;
+  return { ...rest, actors, ...(crowd && { crowd: { ...crowd, signs } }) };
 }
 
 export function castScenes<T extends { visual: Visual }>(scenes: T[], members: CastMember[]): T[] {
@@ -122,7 +152,8 @@ export function castScenes<T extends { visual: Visual }>(scenes: T[], members: C
   let turn = 0;
   return scenes.map((scene) => {
     if (scene.visual.template !== "stopmotion") return scene;
-    const visual = recast(scene.visual, members, turn++);
+    const visual = recast(scene.visual, members, turn) ?? recast(scene.visual, members, turn, true);
+    turn++;
     return visual ? { ...scene, visual } : scene;
   });
 }

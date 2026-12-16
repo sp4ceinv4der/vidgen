@@ -6,7 +6,23 @@ import { runTool } from "../ffmpeg.ts";
 import type { Timeline } from "./timeline.ts";
 
 const AUDIO_RATE = 48_000;
-const TRANSITIONS = { fade: "fade", dip: "fadeblack", wipe: "smoothleft" };
+const TRANSITIONS = { fade: "fade", dip: "fadeblack", wipe: "smoothleft", lay: "" };
+
+/**
+ * "lay": the new scene is laid over the old one like a sheet of paper dropped on a desk. It slides
+ * in from below, easing to a stop, with a soft shadow, while the old scene stays where it is.
+ */
+function layFilter(seconds: number): string[] {
+  const ease = `pow(1-min(t/${seconds}\,1)\,3)`;
+  return [
+    `[head]split[sheet][cast]`,
+    // A strip above the sheet's edge, darkening towards it: the shadow it casts as it lands.
+    `[cast]crop=iw:48:0:0,format=rgba,geq=r=0:g=0:b=0:a='140*pow(Y/H\\,2.2)'[shadow]`,
+    `[tail]format=rgba[under]`,
+    `[under][shadow]overlay=x=0:y='-48+H*${ease}':eval=frame[shaded]`,
+    `[shaded][sheet]overlay=x=0:y='H*${ease}':eval=frame,format=yuv420p[mix]`,
+  ];
+}
 
 export type Transition = keyof typeof TRANSITIONS;
 
@@ -48,7 +64,9 @@ export function segmentArgs(spec: SegmentSpec, destination: string): string[] {
         `[1:v]${prepare},split[h][b]`,
         `[h]${trim(`end_frame=${overlap}`)}[head]`,
         `[b]${trim(`start_frame=${overlap}:end_frame=${frames}`)}[body]`,
-        `[tail][head]xfade=transition=${TRANSITIONS[spec.transition]}:duration=${overlap / fps}:offset=0[mix]`,
+        ...(spec.transition === "lay"
+          ? layFilter(overlap / fps)
+          : [`[tail][head]xfade=transition=${TRANSITIONS[spec.transition]}:duration=${overlap / fps}:offset=0[mix]`]),
         `[mix][body]concat=n=2:v=1:a=0,${finish.join(",")}[v]`,
       ]
     : [`[0:v]${prepare},${trim(`end_frame=${frames}`)},${finish.join(",")}[v]`];

@@ -135,6 +135,18 @@ export function Scenes({ id }: { id: string }) {
               {t("Rewrite on-screen text")}
             </button>
           )}
+          {plan?.status === "done" && !plan.stale && !blocked && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t("Draw animations (labels, figures, marks, logos) over the footage scenes where they add something? Scenes that already have one keep it. Free: the writing model picks the scenes and the animations are drawn on this computer."))) {
+                  void act("scenes/overlays");
+                }
+              }}
+            >
+              {t("Animate over footage")}
+            </button>
+          )}
           {working && (
             <button disabled={busy} onClick={() => void act("scenes/cancel")}>
               {t("Cancel")}

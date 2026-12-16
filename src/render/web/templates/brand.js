@@ -40,5 +40,10 @@ window.TEMPLATES.brand = (T) => {
     drop(strip, start + 1.2, { x: -90, y: 20, tilt: -1 });
     next = top + 180;
   }
-  if (visual.sub) drop(place(chip(layer, visual.sub), { left: x - 20, top: next, fontSize: 30 }), start + 1.9, { x: -60, y: 0 });
+  // The line under the name wraps inside the card's width, so a long one never runs off the frame.
+  if (visual.sub) {
+    const line = place(chip(layer, visual.sub), { left: x - 20, top: next, fontSize: 30, maxWidth: W + 40 });
+    line.style.whiteSpace = "normal";
+    drop(line, start + 1.9, { x: -60, y: 0 });
+  }
 };

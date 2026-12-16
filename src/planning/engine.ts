@@ -7,7 +7,7 @@ import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { aiCalls, generations, plannedScenes, projects, scenePlans } from "../db/schema.ts";
 import { NonRetryableError, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { fetchPreview, importStock } from "../media/stock.ts";
-import { listMedia, mediaReference, type Media } from "../media/library.ts";
+import { addMedia, listMedia, mediaReference, type Media } from "../media/library.ts";
 import type { Cutter, Segmenter } from "../media/cutout.ts";
 import { createProjectFolders } from "../paths.ts";
 import { production } from "../production/config.ts";
@@ -43,6 +43,8 @@ import { directDelivery, type Voice } from "./delivery.ts";
 import { findLogo, frameColour, isLight } from "../media/logos.ts";
 import { findPortrait } from "../media/people.ts";
 import { findPlacePhoto } from "../media/places.ts";
+import { findPhotoSubject } from "../media/subject.ts";
+import { imagePath } from "../render/page.ts";
 import { checkVisual, clip, FIGURES, textCard } from "./visuals.ts";
 
 export const PLAN_JOB = "scenes.plan";
@@ -326,7 +328,7 @@ async function withFigures(deps: PlanningDeps, scenes: SceneData[], signal: Abor
   const out: SceneData[] = [];
   for (const scene of scenes) {
     const { figure, visual } = scene;
-    if (!figure || (visual.template !== "portrait" && visual.template !== "brand" && visual.template !== "place")) {
+    if (!figure || (visual.template !== "portrait" && visual.template !== "brand" && visual.template !== "place" && visual.template !== "outline")) {
       out.push(scene);
       continue;
     }
@@ -335,7 +337,7 @@ async function withFigures(deps: PlanningDeps, scenes: SceneData[], signal: Abor
       found =
         figure.kind === "person"
           ? await findPortrait(lookup, deps.stock, figure.name, signal)
-          : figure.kind === "place"
+          : figure.kind === "place" || figure.kind === "object"
             ? await findPlacePhoto(lookup, deps.stock, figure.name, signal)
             : await findLogo(lookup, deps.stock, figure.name, signal);
     } catch (error) {
@@ -348,6 +350,20 @@ async function withFigures(deps: PlanningDeps, scenes: SceneData[], signal: Abor
       continue;
     }
     const picture = { file: mediaReference(found), credit: found.credit };
+    if (visual.template === "outline") {
+      // The subject's own edge, found on the picture; without the local model a loose loop is drawn round the box.
+      let seen: Awaited<ReturnType<typeof findPhotoSubject>>;
+      if (deps.segmenter) {
+        try {
+          seen = await findPhotoSubject(deps.segmenter, imagePath(mediaReference(found), deps.production.dataDir), signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          deps.production.log?.(`no outline of ${figure.name}: ${(error as Error).message}`);
+        }
+      }
+      out.push({ ...rest, visual: { ...visual, picture, ...(seen && { outline: seen.outline, box: seen.box }) } });
+      continue;
+    }
     out.push({
       ...rest,
       visual:
@@ -360,6 +376,8 @@ async function withFigures(deps: PlanningDeps, scenes: SceneData[], signal: Abor
   }
   return out;
 }
+
+const tally = (ids: string[]) => ids.reduce<Record<string, number>>((count, id) => ({ ...count, [id]: (count[id] ?? 0) + 1 }), {});
 
 async function planChapter(
   deps: PlanningDeps,
@@ -378,6 +396,7 @@ async function planChapter(
     projectId: plan.projectId,
     system: SYSTEM,
     prompt: planPrompt({
+      used: tally(plan.scenes.map((s) => (s.data.footage ? "footage" : s.data.visual.template))),
       documentary: version.title,
       chapter: chapter.title,
       position: index,
@@ -537,17 +556,19 @@ function photoVisual(item: Media, footage: FootageWish): Visual {
 }
 
 /** Downloads a candidate and puts it in the scene. */
-export async function useCandidate(deps: PlanningDeps, scene: SceneData, item: Candidate, signal?: AbortSignal): Promise<SceneData> {
+export async function useCandidate(deps: PlanningDeps, scene: SceneData, item: Candidate, signal?: AbortSignal, allowShort = false): Promise<SceneData> {
   const media = await importStock(
     { db: deps.llm.db, dataDir: deps.production.dataDir, fetcher: deps.fetcher },
     item,
     signal,
   );
   if (media.kind === "video") {
-    if (!longEnough(media.durationSeconds ?? undefined, scene.seconds ?? 0)) {
+    const short = !longEnough(media.durationSeconds ?? undefined, scene.seconds ?? 0);
+    if (short && !allowShort) {
       throw new Error(`The footage is ${media.durationSeconds!.toFixed(1)}s, too short for a ${scene.seconds!.toFixed(1)}s scene`);
     }
-    return { ...scene, visual: clipVisual(media), source: "stock", note: undefined };
+    // Chosen by the owner and too short: it plays, then an animation fills the rest.
+    return { ...scene, visual: short ? { ...clipVisual(media), fill: true } as Visual : clipVisual(media), source: "stock", note: undefined };
   }
   // A still is shown as a photograph, with its date when it has one.
   const footage = scene.footage ?? { shows: scene.title, queries: [], aiPrompt: "", year: "", caption: "" };
@@ -672,12 +693,54 @@ export async function chooseCandidate(deps: PlanningDeps, projectId: string, key
   const candidate = scene.data.candidates[index];
   if (!candidate) throw new Error("Unknown candidate");
   const seconds = scene.data.seconds ?? (await measure(deps, projectId, key, scene.data.sentences, plan.voice as Voice, undefined, scene.data.spoken));
-  const chosen = await useCandidate(deps, { ...scene.data, seconds }, candidate);
+  const chosen = await useCandidate(deps, { ...scene.data, seconds }, candidate, undefined, true);
   saveScene(deps, scene.id, {
     ...chosen,
     ai: unsent(scene.data.ai),
     candidates: [candidate, ...scene.data.candidates.filter((_, i) => i !== index)],
   });
+}
+
+/** What the owner says about footage they found online: where it is, where it came from and its licence. */
+export interface FoundFootage {
+  /** A direct https link to the file itself (mp4, webm, mov, jpg or png), not the page that shows it. */
+  fileUrl: string;
+  /** The page it was found on, where its licence can be checked. */
+  pageUrl: string;
+  licence: StockItem["licence"];
+  credit: string;
+  description: string;
+}
+
+/** Downloads footage or a picture the owner found online, files it with its licence and credit, and shows it in the scene. */
+export async function useFoundFootage(deps: PlanningDeps, projectId: string, key: string, found: FoundFootage, signal?: AbortSignal): Promise<void> {
+  const { plan, scene } = findScene(deps, projectId, key);
+  const seconds = scene.data.seconds ?? (await measure(deps, projectId, key, scene.data.sentences, plan.voice as Voice, undefined, scene.data.spoken));
+  const item: Candidate = {
+    provider: "owner", kind: "video", pageUrl: found.pageUrl, fileUrl: found.fileUrl, previewUrl: "", title: found.description,
+    width: 0, height: 0, origin: "stock", licence: found.licence, credit: found.credit, score: null,
+  };
+  const chosen = await useCandidate(deps, { ...scene.data, seconds }, item, signal, true);
+  saveScene(deps, scene.id, { ...chosen, ai: unsent(scene.data.ai), candidates: [item, ...scene.data.candidates.filter((c) => c.pageUrl !== item.pageUrl)] });
+}
+
+/** Footage or a picture the owner uploaded: filed as their own, and shown in the scene. */
+export async function useUploadedFile(deps: PlanningDeps, projectId: string, key: string, file: string, originalName: string): Promise<void> {
+  const { plan, scene } = findScene(deps, projectId, key);
+  const seconds = scene.data.seconds ?? (await measure(deps, projectId, key, scene.data.sentences, plan.voice as Voice, undefined, scene.data.spoken));
+  const media = await addMedia({ db: deps.llm.db, dataDir: deps.production.dataDir }, file, {
+    origin: "own", licence: "own", credit: "Own footage", description: originalName.replace(/\.[^.]+$/, "").slice(0, 200) || "Uploaded by the owner",
+  });
+  if (media.kind === "audio") throw new Error("Upload a video or a picture, not sound.");
+  let chosen: SceneData;
+  if (media.kind === "video") {
+    const short = !longEnough(media.durationSeconds ?? undefined, seconds);
+    chosen = { ...scene.data, seconds, visual: short ? ({ ...clipVisual(media), fill: true } as Visual) : clipVisual(media), source: "stock", note: undefined };
+  } else {
+    const footage = scene.data.footage ?? { shows: scene.data.title, queries: [], aiPrompt: "", year: "", caption: "" };
+    chosen = { ...scene.data, seconds, visual: photoVisual(media, footage), source: "stock", note: undefined };
+  }
+  saveScene(deps, scene.id, { ...chosen, ai: unsent(scene.data.ai) });
 }
 
 /** The owner's own search. Free: the candidates are listed for them, not judged by a model. */

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { youtubeCommands } from "./youtube/cli.ts";
+import { agentsCommands } from "./agents/cli.ts";
 import { readFileSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import os from "node:os";
@@ -24,6 +26,8 @@ import { castCutout, listCast, ROLES, uncast, VIEWS, type Role, type View } from
 import { cutMotion, describeMotion } from "./media/motion.ts";
 import { cutClouds } from "./media/clouds.ts";
 import { CUTOUT_PREFIX } from "./planning/cutouts.ts";
+import { suggestOverlays } from "./planning/overlays.ts";
+import { createCutter } from "./media/cutout.ts";
 import { approveThumbnailArt, estimateArt, generateThumbnailArt, listThumbnailArt, rejectThumbnailArt } from "./planning/thumbnail-art.ts";
 import { listClips, requestVideo, reviewClip } from "./services/generation.ts";
 import { askSecret } from "./services/secret-prompt.ts";
@@ -70,6 +74,8 @@ async function withApp(action: (app: App) => unknown): Promise<void> {
 }
 
 const program = new Command().name("documentary").description("Local-first documentary production");
+youtubeCommands(program);
+agentsCommands(program);
 
 program
   .command("doctor")
@@ -183,6 +189,16 @@ program
         const { sceneId } = job.payload as { sceneId?: string };
         console.log(`failed     ${job.type} ${sceneId ?? ""}  job ${job.id}\n           ${job.lastError}`);
       }
+    }),
+  );
+
+program
+  .command("overlays <project>")
+  .description("Draw animations (labels, figures, marks, logos) over the footage scenes where they add something; free")
+  .action((projectId: string) =>
+    withApp(async (app) => {
+      const made = await suggestOverlays(app.planning, projectId, (line) => console.log(line));
+      console.log(made.length ? `${made.length} footage scene(s) now have an animation.` : "No footage scene needed an animation.");
     }),
   );
 
@@ -472,6 +488,49 @@ mediaCommand
       castCutout(app.db, reference, { role, view, faces });
     }),
   );
+
+mediaCommand
+  .command("generate <projectId> <subject>")
+  .description("Ask Grok Imagine for pictures of one subject on plain white, to cut out for cut-out scenes (paid); without --confirm only the cost is shown")
+  .option("--count <n>", "pictures to ask for, 1 to 4", "1")
+  .option("--confirm", "send the request and pay for it")
+  .action((projectId: string, subject: string, options: { count: string; confirm?: boolean }) =>
+    withApp(async (app) => {
+      const count = Number(options.count);
+      const estimate = estimateArt(app.llm.prices, count);
+      if (estimate === undefined) throw new Error("No price for the xAI image model in config/pricing.json");
+      console.log(`Estimated cost: ${formatUsd(estimate)} for ${count} picture(s).`);
+      if (!options.confirm) return console.log("Nothing sent. Add --confirm to generate.");
+      const deps = { db: app.db, dataDir: app.dataDir, prices: app.llm.prices, apiKey: () => app.llm.credentials.get("xai", "XAI_API_KEY") };
+      const names = await generateThumbnailArt(deps, projectId, subject, count, 0, "cutout");
+      for (const name of names) console.log(`${name}  ${toAbsolute(app.dataDir, projectRelativePath(projectId, "assets", "cutout-art", name))}`);
+    }),
+  );
+
+mediaCommand
+  .command("keep <projectId> <name>")
+  .description("Approve a generated picture: it joins the media library and its subject is cut out, ready to cast")
+  .requiredOption("--subject <text>", "what it shows, kept as its description")
+  .action((projectId: string, name: string, options: { subject: string }) =>
+    withApp(async (app) => {
+      const source = await approveThumbnailArt(app, projectId, name, options.subject, "cutout");
+      const modelDir = process.env.DOCUMENTARY_MODEL_DIR || path.join(app.dataDir, "cache", "models");
+      const file = await createCutter(modelDir, path.join(app.dataDir, "cache", "cutouts"))(toAbsolute(app.dataDir, source.relativePath));
+      if (!file) throw new Error(`${mediaReference(source)} is in the library, but its subject could not be cut out`);
+      const cut = await addMedia(app, file, {
+        origin: "generated",
+        licence: "ai-generated",
+        credit: source.credit,
+        description: `${CUTOUT_PREFIX}${options.subject.trim().slice(0, 200)}`,
+      } as MediaInfo);
+      console.log(JSON.stringify({ source: mediaReference(source), cutout: mediaReference(cut) }));
+    }),
+  );
+
+mediaCommand
+  .command("discard <projectId> <name>")
+  .description("Reject a generated picture made for cut-outs")
+  .action((projectId: string, name: string) => withApp((app) => rejectThumbnailArt(app.dataDir, projectId, name, "cutout")));
 
 mediaCommand.command("list").action(() =>
   withApp((app) => {

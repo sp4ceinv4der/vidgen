@@ -128,6 +128,34 @@ test("writes a versioned script from a theme, keeping only facts found in their 
   }
 });
 
+test("a script downloads as text and an edited text uploads as a new version", async () => {
+  const { send, run, start, read, close } = setUp("subscription");
+  try {
+    const id = await start();
+    await run();
+    const download = await send("GET", `/projects/${id}/script.txt`);
+    assert.equal(download.statusCode, 200);
+    assert.match(download.headers["content-disposition"] as string, /script-v1\.txt/);
+    const text = download.body;
+    assert.match(text, /^# .+\n\n## Chapter 1\n\n/);
+
+    const edited = text.replace("## Chapter 1", "## Chapter one, renamed").replace(/^# .+$/m, "# A better title");
+    const up = await send("POST", `/projects/${id}/script/upload`, { version: 1, text: edited });
+    assert.equal(up.statusCode, 200, up.body);
+    const script = await read(id);
+    assert.equal(script.version!.version, 2);
+    assert.equal(script.version!.title, "A better title");
+    assert.equal(script.version!.chapters[0]!.title, "Chapter one, renamed");
+    assert.deepEqual(script.version!.chapters[0]!.paragraphs[0]!.facts, ["F1.1"], "sources stay with their paragraph");
+
+    const fewer = await send("POST", `/projects/${id}/script/upload`, { version: 2, text: "# T\n\n## Only\n\nOne paragraph." });
+    assert.notEqual(fewer.statusCode, 200);
+    assert.match(fewer.body, /3 chapters/);
+  } finally {
+    await close();
+  }
+});
+
 test("a paid call that may have been billed is repeated only when asked", async () => {
   const lost = { match: /chapter 2, about/, error: new LlmError("Connection lost", { billed: "unknown" }) };
   const { context, scripts, prompts, run, start, read, close } = setUp("per_token", [lost]);

@@ -3,7 +3,8 @@
 // taxi, wait at the stand or fly, climbing or descending, with a dashed paper trail; library photo
 // cut-outs walk, drive, fly, wave or pop in. Every piece has a white cut edge, a drop shadow and a printed
 // texture. Poses change only twelve (or eight) times a second, each held frame nudged a little as
-// if placed by hand, over a drawn street or a library photograph turned into a duotone print.
+// if placed by hand, while travel, flight, clouds and the camera glide at the video's own rate,
+// over a drawn street or a library photograph turned into a duotone print.
 window.TEMPLATES.stopmotion = (T) => {
   const { visual, stage, el, canvas, header, footnote, on, at, duration, scene, clamp } = T;
   const c = canvas();
@@ -1082,10 +1083,13 @@ window.TEMPLATES.stopmotion = (T) => {
       const picture = crowd.pictures[k % crowd.pictures.length];
       const spread = (k + 0.1 + r() * 0.8) / count;
       const x = march ? -direction * spread * 1400 : A(spread);
+      // A marcher faces where the crowd goes (a picture facing left is mirrored first); anyone
+      // standing or seen from behind may face either way.
+      const coin = r() < 0.5;
       actors.push({
         i: 300 + k, kind: "picture", action: march || (away && picture.motion) ? "walk" : k % 4 === 0 ? "pump" : "bob", lane, moving: march, recede,
         start: at(crowd.cue, 0) + (march ? 0 : r() * 0.6), from: (march ? from : 0) + x, to: (march ? to : 0) + x,
-        seconds: march ? seconds : 1, facing: 1, flip: r() < 0.5, height: 440 + r() * 160,
+        seconds: march ? seconds : 1, facing: march ? direction : 1, flip: march ? picture.faces === "left" : coin, height: 440 + r() * 160,
         image: edged(picture.file, crowd.print ?? "mono", Boolean(picture.motion)), motion: picture.motion, offset: r() * 3, look: lookOf(300 + k), depth: lane.y - 400,
       });
     }
@@ -1189,26 +1193,31 @@ window.TEMPLATES.stopmotion = (T) => {
     }
   }
 
-  function drawActor(g, actor, t, frame) {
-    if (t < actor.start && actor.moving) return;
-    const placed = place(actor, t);
-    const { travelled, p } = placed;
-    const x = actor.recede ? placed.x + (W / 2 - placed.x) * 0.18 * clamp((t - actor.start) / actor.recede) : placed.x;
+  /**
+   * t is the animation's own stepped time, for poses; now is the video's time, for where things
+   * are, so travel, flight and the camera glide while limbs still move frame by frame.
+   */
+  function drawActor(g, actor, t, frame, now = t) {
+    if (now < actor.start && actor.moving) return;
+    const placed = place(actor, now);
+    const { p } = placed;
+    const { travelled } = place(actor, t);
+    const x = actor.recede ? placed.x + (W / 2 - placed.x) * 0.18 * clamp((now - actor.start) / actor.recede) : placed.x;
     if (actor.moving && p >= 1 && (actor.to < -150 || actor.to > W + 150)) return;
     const r = rng(9000 + actor.i * 7919 + frame * 31);
     const jx = (r() - 0.5) * 3;
     const jy = (r() - 0.5) * 2.4;
     const jr = (r() - 0.5) * 0.012;
     // A crowd walking away draws up the frame, closer together and smaller.
-    const k = actor.recede ? clamp((t - actor.start) / actor.recede) : 0;
+    const k = actor.recede ? clamp((now - actor.start) / actor.recede) : 0;
     const lane = k ? { y: actor.lane.y - 130 * k * actor.lane.s, s: actor.lane.s * (1 - 0.22 * k) } : actor.lane;
     const s = lane.s;
     if (actor.action === "fly") {
       // In the air: no lane underfoot, only a shadow on the ground while it is low.
       const { y, pitch, up } = flight(actor, p);
       const tall = actor.image ? actor.height ?? 300 : 300;
-      const sway = Math.sin((t - actor.start) * 2.1 + actor.i) * 5;
-      if (actor.trail !== false) trail(g, actor, t, s, tall * 0.42 * s);
+      const sway = Math.sin((now - actor.start) * 2.1 + actor.i) * 5;
+      if (actor.trail !== false) trail(g, actor, now, s, tall * 0.42 * s);
       if (up < 0.25 && visual.setting !== "sky") {
         g.fillStyle = `rgba(10, 10, 14, ${0.2 * (1 - up / 0.25)})`;
         g.beginPath();
@@ -1219,7 +1228,7 @@ window.TEMPLATES.stopmotion = (T) => {
       g.translate(x + jx, y + jy + sway - (tall / 2) * s);
       // A photograph already shows its plane's attitude, so it pitches only half as far.
       const tilt = Math.max(-0.4, Math.min(0.4, pitch)) * (actor.image ? 0.5 : 1);
-      g.rotate(tilt * actor.facing + jr + 0.015 * Math.sin((t - actor.start) * 1.7));
+      g.rotate(tilt * actor.facing + jr + 0.015 * Math.sin((now - actor.start) * 1.7));
       g.translate(0, (tall / 2) * s);
       g.scale(s * actor.facing, s);
       if (actor.kind === "plane") drawPlane(g, actor.colour, up < 0.04, actor.i % 3);
@@ -1235,7 +1244,7 @@ window.TEMPLATES.stopmotion = (T) => {
     if (actor.kind !== "placard") g.ellipse(x, lane.y + 2, footprint * s, 12 * s, 0, 0, Math.PI * 2);
     g.fill();
     const vehicle = actor.kind === "car" || actor.kind === "bus" || actor.kind === "truck";
-    if (vehicle && actor.moving && p > 0 && p < 1) puffs(g, actor, t, actor.kind === "car" ? 270 : 400);
+    if (vehicle && actor.moving && p > 0 && p < 1) puffs(g, actor, now, actor.kind === "car" ? 270 : 400);
     g.save();
     g.translate(x + jx, lane.y + jy);
     g.rotate(jr);
@@ -1391,19 +1400,19 @@ window.TEMPLATES.stopmotion = (T) => {
   }
 
   on((t) => {
-    // Poses and the camera change only on the animation's own frames.
+    // Poses change only on the animation's own frames; the camera, travel and clouds glide.
     const frame = Math.floor(t * RATE + 1e-6);
     const held = frame / RATE;
     c.clearRect(0, 0, W, H);
     c.save();
-    const push = 1 + 0.035 * clamp(held / Math.max(1, duration));
+    const push = 1 + 0.035 * ease(clamp(t / Math.max(1, duration)));
     c.translate(W / 2, H * 0.62);
     c.scale(push, push);
     c.translate(-W / 2, -H * 0.62);
     c.drawImage(back, 0, 0, W, H);
-    for (const d of drifting.filter((d) => !d.near)) drift(c, d, held);
-    for (const actor of order) drawActor(c, actor, held, frame);
-    for (const d of drifting.filter((d) => d.near)) drift(c, d, held);
+    for (const d of drifting.filter((d) => !d.near)) drift(c, d, t);
+    for (const actor of order) drawActor(c, actor, held, frame, t);
+    for (const d of drifting.filter((d) => d.near)) drift(c, d, t);
     c.restore();
   });
   footnote(visual.source);

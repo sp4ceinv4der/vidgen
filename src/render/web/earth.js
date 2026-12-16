@@ -1,6 +1,7 @@
 // A globe drawn by hand (orthographic projection) with the continents on it, for the globe and
 // network templates. The land comes in as window.SCENE.land: rings of [lon, lat].
-window.EARTH = (T, { cx, cy, r, relief }) => {
+window.EARTH = (T, { cx, cy, r: r0, relief }) => {
+  let r = r0;
   const { svg, drawing, colour, scene } = T;
   const RAD = Math.PI / 180;
   // With a relief picture, the land and sea are painted from it on a canvas under the drawing, and
@@ -12,9 +13,11 @@ window.EARTH = (T, { cx, cy, r, relief }) => {
   const shade = svg(defs, "radialGradient", { id: "sphere", cx: "38%", cy: "32%", r: "75%" });
   svg(shade, "stop", { offset: "0%", "stop-color": "#24405a" });
   svg(shade, "stop", { offset: "100%", "stop-color": "#08111b" });
-  svg(art, "circle", { cx, cy, r: r + 16, fill: "none", stroke: colour.oceanLight, "stroke-width": 2, opacity: 0.3 });
-  svg(art, "circle", { cx, cy, r: r + 40, fill: "none", stroke: colour.oceanLight, "stroke-width": 1, opacity: 0.12 });
-  if (!layer) svg(art, "circle", { cx, cy, r, fill: "url(#sphere)" });
+  const halos = [
+    svg(art, "circle", { cx, cy, r: r + 16, fill: "none", stroke: colour.oceanLight, "stroke-width": 2, opacity: 0.3 }),
+    svg(art, "circle", { cx, cy, r: r + 40, fill: "none", stroke: colour.oceanLight, "stroke-width": 1, opacity: 0.12 }),
+  ];
+  const disc = layer ? null : svg(art, "circle", { cx, cy, r, fill: "url(#sphere)" });
   const grid = svg(art, "g", { fill: "none", stroke: colour.oceanLight, "stroke-width": 1.2, opacity: layer ? 0.12 : 0.2 });
   const landShape = layer
     ? svg(art, "path", { fill: "none", stroke: "rgba(220, 235, 245, 0.35)", "stroke-width": 1.2, "stroke-linejoin": "round" })
@@ -71,5 +74,14 @@ window.EARTH = (T, { cx, cy, r, relief }) => {
     landShape.setAttribute("d", geoPath(land));
     gridShape.setAttribute("d", geoPath(graticule));
   }
-  return { over, project, path, along, draw, turn: (lon, lat) => { centre = [lon, lat]; }, rim };
+  /** Magnifies the globe about its centre: 1 is the size it was made at. */
+  function zoom(k) {
+    r = r0 * k;
+    projection.scale(r);
+    halos[0].setAttribute("r", r + 16);
+    halos[1].setAttribute("r", r + 40);
+    rim.setAttribute("r", r);
+    disc?.setAttribute("r", r);
+  }
+  return { over, project, path, along, draw, turn: (lon, lat) => { centre = [lon, lat]; }, rim, zoom, radius: () => r };
 };

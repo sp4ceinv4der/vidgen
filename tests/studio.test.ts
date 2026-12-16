@@ -120,6 +120,10 @@ function answer(prompt: string): object {
     const card = (id: number, text: string, highlight: string) => ({ id, kicker: "The twist", lines: [{ text, sentence: 7, highlight }] });
     return { cards: [card(0, "Everyone expects a wall.", "wall"), card(1, "It cost 9999 lives.", "")] };
   }
+  if (prompt.includes("Fill in the animation")) {
+    return { parameters: JSON.stringify({ source: "Statement", headline: "One canal opened", paragraphs: ["One canal opened to ships."], marks: [{ text: "opened to ships", cue: 0 }] }) };
+  }
+  if (prompt.includes("Choose the one animation")) return { template: "clipping" };
   if (prompt.includes("Score each from 0 to 10")) return { best: 1, scores: [9], reason: "Right subject." };
   return { paragraphs: [{ text: "One canal opened.", facts: ["F1.1"] }], productionNotes: "A map." };
 }
@@ -403,6 +407,33 @@ test("takes a theme to a finished video through fact-check, approval, footage an
     assert.equal(again.scenes[0]!.media!.url, clipShown);
     assert.equal(again.scenes[1]!.source, "animation", "a clip is placed once");
     assert.ok(again.scenes.every((s) => s.rendered === null), "the old video's clips are not shown on new scenes");
+    // Footage the owner found online is downloaded with its licence, credit and page, and shown in the scene.
+    const found = { fileUrl: "https://videos.example/harbour.mp4", pageUrl: "https://videos.example/harbour", licence: "pexels", credit: "Video: Bo / Pexels", description: "A harbour at dawn" };
+    await send("POST", `/projects/${id}/scenes/${again.scenes[1]!.key}/found-footage`, { ...found, fileUrl: "http://videos.example/harbour.mp4" }, 400);
+    await send("POST", `/projects/${id}/scenes/${again.scenes[1]!.key}/found-footage`, { ...found, licence: "own" }, 400);
+    await send("POST", `/projects/${id}/scenes/${again.scenes[1]!.key}/found-footage`, found);
+    const withFound = (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes[1]!;
+    // The test download is the same file as the first scene's, so the library keeps that record.
+    assert.deepEqual([withFound.source, withFound.template], ["stock", "clip"]);
+
+    // A file from the owner's computer is sent as it is, and shown in the scene.
+    const uploaded = await server.inject({
+      method: "POST", url: `${API}/projects/${id}/scenes/${again.scenes[1]!.key}/upload?name=harbour.mp4`,
+      payload: readFileSync(clipFile), headers: { host: "localhost:4310", "content-type": "video/mp4" },
+    });
+    assert.equal(uploaded.statusCode, 200, uploaded.body);
+    // Any animation can be laid over footage as a card; the model picks one when none is named.
+    const key = again.scenes[1]!.key;
+    await send("POST", `/projects/${id}/scenes/${key}/overlay`, { kind: "template:clipping" });
+    let card = (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes[1]!;
+    assert.deepEqual([card.overlay!.template, card.overlay!.text], ["inset", "анімація — clipping"]);
+    await send("POST", `/projects/${id}/scenes/${key}/overlay`, { kind: "template:auto" });
+    card = (await send<ScenesPage>("GET", `/projects/${id}/scenes`)).plan!.scenes[1]!;
+    assert.equal(card.overlay!.template, "inset");
+    await send("POST", `/projects/${id}/scenes/${key}/overlay`, { kind: "template:portrait" }, 400);
+    const refused = await server.inject({ method: "POST", url: `${API}/projects/${id}/scenes/${again.scenes[1]!.key}/upload`, payload: "x", headers: { host: "localhost:4310", "content-type": "text/plain" } });
+    assert.notEqual(refused.statusCode, 200);
+
     const spoken = context.tts.calls;
     await send("POST", `/projects/${id}/produce`, { width: 320, height: 180, fps: 10 });
     await app.runProduction({ concurrency: 1 });

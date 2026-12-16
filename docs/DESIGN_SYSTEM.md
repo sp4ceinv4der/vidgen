@@ -44,6 +44,10 @@ finding), **conclusion** (the answer to the hook, the whole story summed up, one
 - Hook within the first 5 to 15 seconds: the first sentence is the most surprising true thing,
   concrete and short. No generic introduction or outro.
 - Keep curiosity with open loops and callbacks. No robotic transitions between chapters.
+- A hook every 30 to 60 s: an open question, a surprising number, a turn, a tease of what is
+  coming. End each chapter on a question the next answers. Tell it through people and stakes,
+  keep technical detail to what the story needs, and explain what stays in one everyday phrase.
+  Hooks must stay within the facts: the fact-check rejects dramatic lines the sources do not back.
 - Explain with concrete examples, give statistics context, and do not repeat yourself.
 - One main idea per scene, written to be spoken aloud.
 - A pattern interrupt about every 20 to 40 s; a pause before an important revelation.
@@ -78,8 +82,20 @@ finding), **conclusion** (the answer to the hook, the whole story summed up, one
 3. A generated clip only where no good footage exists: atmosphere, illustrative scenes, animated
    photographs, visual metaphors.
 
-Words alone on screen (`kinetic`, `statement`, `unfold` without a picture) are the weakest picture:
-never three running, and no more than one scene in three of a chapter.
+Words alone on screen (`kinetic`, `statement`, `unfold`, `paper`, `title`, `ledger`) are the weakest
+picture: never two running, and no more than one scene in five of a chapter. Crumpled or folded
+paper (`unfold`, `paper`) at most 3 times in a whole film. Thin pictogram diagrams (`sketch`,
+`morph`) read as clip art when they come back: keep them for the one system a chapter explains.
+Each chapter is planned knowing what the earlier ones used. The planner and final quality
+report share `FILM_LIMITS` in `src/production/variety.ts`. Check the final mix again after
+casting. A changed background can hide repeated wording in the plan.
+
+Real pictures before drawings: whenever a sentence names something that can be photographed or
+filmed, show it (footage, `place`, `portrait`, `brand`, a cut-out `stopmotion`), Vox-style, with
+outlines, rings and labels drawn on the photograph. `stopmotion` shows only the story's own
+people, passengers and aircraft, never an analogy, and never with drawn puppets: figures the cast
+cannot play are left out, and the quality report warns about any that remain. Someone crossing the
+frame is played only by footage filmed from the side, so nobody seems to walk backwards.
 
 No repeats. A picture is shown once; one clip may carry on over the next scene from a later point
 (`start`), which reads as one shot. Footage is not chosen when its description shares 40% or more
@@ -133,6 +149,27 @@ Drawn by `src/render/web/collage.js`, seeded from the scene's parameters. No out
   slides, bounces and spins, then opens in stages (a looser ball, a sheet with its edges still
   curled, flat) while the creases shrink to the faint folds a smoothed sheet keeps. The back of
   the sheet is blank, the print showing faintly through; it casts real shadows on the desk.
+- `clipping` is a flat sheet of generic type (source line, date, headline, paragraphs) on the desk;
+  never a real outlet's masthead or layout. A yellow highlighter sweeps over each marked phrase,
+  bar by bar along its lines, on the sentence that speaks it, measured from the laid-out text; the
+  camera slides down the page to each one. Every mark must be written in the paragraphs.
+- `outline` is a licensed photograph with an orange marker line drawn round its subject's real
+  edge, a torn label on a leader line (placed on the side the subject is not) and up to two
+  callouts on cues. All lines are projected through the moving picture, so they stay on the subject.
+- `conduit` shows a branch, splice or bottleneck. Use `cue` for the sentence where the
+  mechanism changes. Identify analogies in the source line. The moving dots are illustrative
+  and carry no measured rate.
+- `units` gives each item one tile. Use a whole-number `total` from 2 to 1,200 and an
+  optional `selected` count within it. Name the unit and the source. Keep estimates and
+  qualifications visible when relevant.
+- `ledger` reveals two to four paired labels and details. Use the board for states and
+  schedules or the ruled page for evidence. Link rows to the sentences that support them.
+  Label summaries clearly and keep open questions separate from confirmed facts.
+- **Cards over footage** (`inset` overlay): any planner template can be laid over a footage scene,
+  drawn as it would be alone and scaled to 62% in the middle with a paper rim and shadow, the
+  footage showing round it. The model writes its parameters from the scene's narration and facts
+  (`addOverlay`, kind `template:<id>`), checked like a planned scene. Picture-bound templates
+  (portrait, brand, place, outline) are not offered.
 - `paper` moves a sheet on the same 3D desk (`desk3d.js`, shared with `unfold`): `fold`, a letter
   folded in three slides in and opens, keeping its creases; `tear`, a cover page rips along a
   ragged line with white fibres and the halves pull apart; `flip`, a cover page curls over from
@@ -274,9 +311,11 @@ headline) always sits top left. Shapes of composition, to alternate between scen
 - **No empty openings.** Each scene shows something meaningful within the first second.
 - Exits are left to the scene transition.
 
-Transitions (`transition` on a scene, applied to its start): `fade` (default, same subject),
-`dip` through black (jump in time or place), `wipe` (next step of one explanation). Use `fade`
-unless the other two mean something. All last 0.6 s (keep any transition between 0.3 and 0.7 s).
+Transitions (`transition` on a scene, applied to its start): `lay` (the new scene slides up over
+the last like a sheet of paper laid on a desk, with a soft shadow, while the old one stays still;
+the most common, for a scene that carries straight on from the one before), `fade` (a change of
+mood, into and out of footage), `dip` through black (jump in time or place), `wipe` (next step of
+one explanation). The owner found plain cuts and fades between cards not smooth enough. All last 0.6 s (keep any transition between 0.3 and 0.7 s).
 
 Also wanted: sequential chart animation, smooth map zooms and pans, kinetic type, 2.5D parallax,
 occasional reveals and purposeful changes between formats. Static compositions are good: give the
@@ -342,7 +381,7 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `line` | a quantity over time, drawn left to right; `log: true` for exponential growth |
 | `race` | bar-chart race: ranked bars overtaking each other across steps |
 | `network` | dots and links growing across a globe with continents, with a counting total |
-| `globe` | night globe with continents turning to named places, arcs between them |
+| `globe` | night globe with continents turning to named places, arcs between them; a link that flies sends an airliner along a raised arc, one flight at a time, with the camera following so the globe turns beneath it; neighbouring labels step aside |
 | `search` | a generic search box typing a query, ranked results appearing; never a real brand's interface |
 | `counter` | one large number with an icon field showing its scale |
 | `section` | side views of a canal with locks (chambers fill and drain, gates sink, a counter of locks passed) against one cut at sea level, where the ship sails straight through |
@@ -354,7 +393,7 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `morph` | a pictogram drawn, then turned into another as the headline changes: a belief corrected |
 | `hall` | 3D flight over rows of racks, shipping containers (corrugated, with doors, locking bars and rust) or solar panels, one picked out with a tag |
 | `paper` | a sheet on the desk in 3D: a folded letter opens, a cover tears in two, or a page turns over |
-| `stopmotion` | cut-out paper animation frame by frame: puppets walk, run, wave, point, cheer, shrug or hold a sign; cars, buses, fuel trucks and bicycles pass; airliners fly with a paper contrail, taxi or stand; library photo cut-outs walk, drive, fly, wave, bob, pump or pop in; a crowd of puppets or of photo cut-outs with placards, standing, marching or walking away; cut-outs from footage move with real steps; over a drawn street, a civic square, an airport or open sky, or a photograph printed as a duotone standing on a road, an apron or a terminal floor |
+| `stopmotion` | cut-out paper animation frame by frame (poses step 12 times a second; travel, flight, clouds and the camera glide at the video's rate): puppets walk, run, wave, point, cheer, shrug or hold a sign; cars, buses, fuel trucks and bicycles pass; airliners fly with a paper contrail, taxi or stand; library photo cut-outs walk, drive, fly, wave, bob, pump or pop in; a crowd of puppets or of photo cut-outs with placards, standing, marching or walking away; cut-outs from footage move with real steps; over a drawn street, a civic square, an airport or open sky, or a photograph printed as a duotone standing on a road, an apron or a terminal floor |
 
 `flow`, `sketch` and `morph` draw from the pictograms in `src/render/web/icons.js` (named in
 `ICONS` in `templates.ts`). These four use animation libraries loaded only for them (see

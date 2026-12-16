@@ -120,3 +120,22 @@ test("knows a shot already asked for, whatever style text followed it", () => {
   assert.ok(sameShot("A harbour at dawn. Cinematic editorial documentary footage: natural light.", sent));
   assert.ok(!sameShot(sent, "A harbour at night"));
 });
+
+test("checks the final card mix and spots a truncated figure and repeated wording across designs", () => {
+  const scenes = Array.from({ length: 9 }, (_, i) => scene("s" + i, "Chapter", "An example."));
+  scenes[2]!.visual.lines[0]!.text = "One link";
+  scenes[5]!.visual = { ...scenes[5]!.visual, lines: [{ text: "ONE   LINK" }] };
+  const clip = {
+    ...scene("last", "Chapter", "More than sixty."),
+    visual: {
+      template: "clip", source: `media/${"a".repeat(64)}.mp4`, credit: "Sample",
+      overlay: { template: "stat", figure: "More than…", caption: "Routers" },
+    },
+  };
+  const film = scriptSchema.parse({ ...script, scenes: [...scenes, clip] });
+  const report = reviewProduction(film, film.scenes.map(() => ({ audioSeconds: 6 })), { width: 1920, height: 1080, fps: 30 }, {});
+  const messages = report.map((f) => f.message).join("\n");
+  assert.match(messages, /kinetic \(9, target at most 8\)/);
+  assert.match(messages, /Repeated card wording in s2 and s5/);
+  assert.match(messages, /incomplete figure on footage in last/);
+});

@@ -106,14 +106,29 @@ export interface SceneRenderSpec {
   height: number;
 }
 
+/** An animation shown as a card over footage is drawn as the animation it holds, scaled down. */
+function unwrap(visual: Visual): { visual: Visual; scale?: number; start?: number } {
+  const shown = visual as unknown as { template: string; visual?: Visual; scale?: number; start?: number };
+  return shown.template === "inset" ? { visual: shown.visual as Visual, scale: shown.scale ?? 0.62, start: shown.start ?? 0 } : { visual };
+}
+
+/** Hides the card until it arrives, and starts its animation then. */
+const lateCard = (start: number) =>
+  `<script>{const seek=window.seek;window.seek=(t)=>{document.getElementById("stage").style.visibility=t>=${start}?"visible":"hidden";seek(Math.max(0,t-${start}))}}</script>`;
+
+/** The page is transparent, with the stage scaled down in the middle like a card laid on the footage. */
+const insetStyle = (scale: number) =>
+  `<style>html,body{background:transparent!important}#stage{position:absolute!important;left:${((1920 - 1920 * scale) / 2).toFixed(1)}px;top:${((1080 - 1080 * scale) / 2).toFixed(1)}px;transform:scale(${scale});transform-origin:0 0;border-radius:18px;box-shadow:0 0 0 12px #efe8da,0 40px 80px rgba(0,0,0,0.6)}</style>`;
+
 export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): string {
-  const { visual } = spec;
+  const { visual, scale, start = 0 } = unwrap(spec.visual);
   const isMap = visual.template === "map";
   const isEarth = visual.template === "globe" || visual.template === "network";
   const data = {
     visual,
-    cues: spec.cues,
-    duration: spec.frames / spec.fps,
+    // A card that arrives late runs on its own clock, which starts at its arrival.
+    cues: start ? Object.fromEntries(Object.entries(spec.cues).map(([n, at]) => [n, Math.max(0.3, at - start)])) : spec.cues,
+    duration: spec.frames / spec.fps - start,
     images: Object.fromEntries(imagesIn(visual).map((file) => [file, dataUrl(file, dataDir)])),
     map: isMap ? mapData(visual) : undefined,
     land: isEarth ? landRings() : undefined,
@@ -135,17 +150,18 @@ export function buildPage(spec: SceneRenderSpec, dataDir = resolveDataDir()): st
     asset(`templates/${visual.template}.js`),
   ];
   return `<!doctype html><html><head><meta charset="utf-8">
-<style>${fontFaces()}\n${asset("style.css")}</style></head>
+<style>${fontFaces()}\n${asset("style.css")}</style>${scale ? insetStyle(scale) : ""}</head>
 <body><div id="stage"></div>
 <script>window.SCENE=${json}</script>
-${scripts.map((code) => `<script>${code}</script>`).join("\n")}</body></html>`;
+${scripts.map((code) => `<script>${code}</script>`).join("\n")}${start ? lateCard(start) : ""}</body></html>`;
 }
 
 /**
  * Changes whenever the output of this visual can change: its template, shared code, design
  * values, fonts, images or map data.
  */
-export function templateFingerprint(visual: Visual, dataDir = resolveDataDir()): string {
+export function templateFingerprint(shown: Visual, dataDir = resolveDataDir()): string {
+  const { visual, scale, start } = unwrap(shown);
   const hash = createHash("sha256")
     .update(asset(`templates/${visual.template}.js`))
     .update(asset("design.js"))
@@ -154,6 +170,8 @@ export function templateFingerprint(visual: Visual, dataDir = resolveDataDir()):
     .update(asset("style.css"))
     .update(source("./page.ts"))
     .update(source("./renderer.ts"));
+  if (scale) hash.update(insetStyle(scale));
+  if (start) hash.update(lateCard(start));
   for (const [, name, weight, style] of FONTS) hash.update(readFileSync(fontFile(name, weight, style)));
   for (const file of imagesIn(visual)) hash.update(file).update(imageBytes(file, dataDir));
   if (visual.template === "globe" || visual.template === "network") {

@@ -1,10 +1,12 @@
 import { lang, LANGUAGES, setLang, t } from "../lib/i18n.ts";
-import { Activity, Clapperboard, Folder, Settings } from "lucide-react";
+import { Activity, Bot, ChartLine, Clapperboard, Folder, Settings } from "lucide-react";
 import type { Connection } from "../lib/live.ts";
 
 const LINKS = [
   { route: "/", label: t("Documentaries"), icon: Clapperboard },
   { route: "/production", label: t("Production"), icon: Activity },
+  { route: "/channel", label: t("Channel"), icon: ChartLine },
+  { route: "/ai", label: t("AI Workspace"), icon: Bot },
   { route: "/files", label: t("Files"), icon: Folder },
   { route: "/settings", label: t("Settings"), icon: Settings },
 ];

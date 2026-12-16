@@ -1,0 +1,73 @@
+import type { Command } from "commander";
+import { desc } from "drizzle-orm";
+import { openDatabase, type Db } from "../db/client.ts";
+import { agentApprovals, agentMessages } from "../db/schema.ts";
+import { JobQueue } from "../jobs/queue.ts";
+import { resolveDataDir } from "../paths.ts";
+import { eq } from "drizzle-orm";
+import { getAgentsConfig } from "./config.ts";
+import { setAgentsConfig } from "./config-write.ts";
+import { createReviewedChange, Orchestrator } from "./orchestrator.ts";
+import { agentId, taskKind, taskSpec, type TaskKind } from "./protocol.ts";
+import { createTask, getTask, listTasks, summarizeTask, usageReport } from "./store.ts";
+import { approvedRepo } from "./worktree.ts";
+
+const collect = (value: string, all: string[] = []) => [...all, value];
+
+/** Local controls for agent tasks. Approving (merge, dispatch, paid) is deliberately not here: it is a studio action. */
+export function agentsCommands(program: Command) {
+  const group = program.command("agents").description("Agent tasks run by `npm run agents`");
+  const dir = resolveDataDir();
+  async function run(action: (db: Db, orchestrator: Orchestrator) => unknown) {
+    const db = openDatabase(dir);
+    try {
+      const orchestrator = new Orchestrator({ db, dataDir: dir, repoRoot: approvedRepo(getAgentsConfig(db)), adapters: {}, queue: new JobQueue(db) });
+      console.log(JSON.stringify(await action(db, orchestrator), null, 2));
+    } finally {
+      db.$client.close();
+    }
+  }
+  const specFrom = (o: { goal: string; accept?: string[]; file?: string[]; notes?: string; base?: string }) =>
+    taskSpec.parse({ goal: o.goal, acceptance: o.accept ?? [], files: o.file ?? [], notes: o.notes ?? "", ...(o.base && { baseRef: o.base }) });
+
+  group.command("create").description("Create a task (not started until dispatched)")
+    .requiredOption("--title <text>").requiredOption("--goal <text>").option("--kind <kind>", "implement|review|research|summarize", "implement")
+    .option("--accept <criterion>", "Acceptance criterion (repeatable)", collect).option("--file <path>", "Starting file (repeatable)", collect)
+    .option("--notes <text>").option("--base <ref>", "Git ref to start from").option("--complexity <level>", "low|medium|high", "medium").option("--dispatch")
+    .action((o) => run((db, orch) => {
+      const task = createTask(db, { title: o.title, kind: taskKind.parse(o.kind) as TaskKind, complexity: o.complexity, spec: specFrom(o) }, "cli");
+      return { task: summarizeTask(db, task), ...(o.dispatch && orch.dispatchTask(task.id)) };
+    }));
+  group.command("pair").description("Create an implementation task and an independent review that waits for it")
+    .requiredOption("--title <text>").requiredOption("--goal <text>").option("--accept <criterion>", "Repeatable", collect).option("--file <path>", "Repeatable", collect)
+    .option("--base <ref>").option("--complexity <level>", "low|medium|high", "medium").option("--dispatch")
+    .action((o) => run((db, orch) => {
+      const { implement, review } = createReviewedChange(db, { title: o.title, spec: specFrom(o), complexity: o.complexity }, "cli");
+      if (o.dispatch) { orch.dispatchTask(implement.id); orch.dispatchTask(review.id); }
+      return { implement: implement.id, review: review.id, dispatched: !!o.dispatch };
+    }));
+  group.command("dispatch <id>").action((id: string) => run((_db, orch) => orch.dispatchTask(id)));
+  group.command("cancel <id>").action((id: string) => run((_db, orch) => ({ cancelled: orch.cancelTask(id) })));
+  group.command("list").option("--limit <n>", "", "30").action(({ limit }) => run((db) => listTasks(db, { limit: Number(limit) }).map((t) => summarizeTask(db, t))));
+  group.command("show <id>").action((id: string) => run((db) => {
+    const task = getTask(db, id);
+    if (!task) throw new Error("Unknown task.");
+    return { ...summarizeTask(db, task), result: task.result, branch: task.branch, worktree: task.worktreePath,
+      messages: db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(30).all().reverse().map((m) => `${m.actor}: ${m.type} ${m.body}`),
+      approvals: db.select().from(agentApprovals).where(eq(agentApprovals.taskId, id)).all().map((a) => `${a.action}: ${a.status}`) };
+  }));
+  group.command("usage").description("Measured and estimated usage by agent").action(() => run((db) => usageReport(db)));
+  group.command("config").description("Show routing, models, limits and switches").action(() => run((db) => getAgentsConfig(db)));
+  group.command("model <agent> [model]").description("Set the model an agent uses (empty = the tool's own default); also --enable/--disable")
+    .option("--enable").option("--disable")
+    .action((agent: string, model: string | undefined, o: { enable?: boolean; disable?: boolean }) => run((db) => {
+      const id = agentId.parse(agent);
+      const config = getAgentsConfig(db);
+      const entry = config.agents[id];
+      if (!entry) throw new Error(`No settings for ${id}.`);
+      const next = { ...entry, ...(model !== undefined && { model }), ...(o.enable && { enabled: true }), ...(o.disable && { enabled: false }) };
+      return setAgentsConfig(db, { agents: { ...config.agents, [id]: next } }).agents[id];
+    }));
+  group.command("stop").description("Emergency stop: kill running agents, start nothing").action(() => run((_db, orch) => { orch.emergencyStop(); return { emergencyStop: true }; }));
+  group.command("resume").description("Clear the emergency stop").action(() => run((_db, orch) => { orch.resume(); return { emergencyStop: false }; }));
+}

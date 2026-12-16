@@ -15,7 +15,7 @@ import {
 import { paramsSchema, WORDS_PER_MINUTE, type Fact, type ScriptParams } from "../scriptwriting/model.ts";
 import { createProject, getProject } from "../services/projects.ts";
 import { getContact, researchSettingsSchema, setContact } from "../services/research-settings.ts";
-import { approveVersion, saveEdit } from "../scriptwriting/editing.ts";
+import { approveVersion, saveEdit, saveText, scriptToText } from "../scriptwriting/editing.ts";
 import { retelling, startRetell } from "../scriptwriting/retell.ts";
 import { checkResults, factCheckEstimate, FACTCHECK_JOB, startFactCheck } from "../scriptwriting/factcheck.ts";
 import { priceOrNull, selectModel } from "../services/llm.ts";
@@ -86,6 +86,20 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
   server.put(`${API}/projects/:id/script`, async (request) => {
     const id = projectId(request.params);
     return { version: saveEdit(llm, id, request.body) };
+  });
+  server.get(`${API}/projects/:id/script.txt`, async (request, reply) => {
+    const id = projectId(request.params);
+    const asked = z.object({ version: z.coerce.number().int().optional() }).parse(request.query).version;
+    const { text, version } = scriptToText(llm, id, asked);
+    return reply
+      .header("content-type", "text/plain; charset=utf-8")
+      .header("content-disposition", `attachment; filename="script-v${version}.txt"`)
+      .send(text);
+  });
+  server.post(`${API}/projects/:id/script/upload`, async (request) => {
+    const id = projectId(request.params);
+    const { version, text } = z.object({ version: z.number().int(), text: z.string().min(1).max(400_000) }).parse(request.body);
+    return { version: saveText(llm, id, version, text) };
   });
   const versionBody = z.object({ version: z.number().int(), acknowledged: z.boolean().default(false) });
   server.post(`${API}/projects/:id/script/retell`, async (request) => {

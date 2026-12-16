@@ -113,7 +113,19 @@ const logoParams = z.object({
   corner: corner.optional(),
   cue: cue.optional(),
 });
+/**
+ * Any other animation, shown as a card over the footage: the animation is drawn as it would be on
+ * its own and then scaled down onto a transparent frame, so the footage shows round it.
+ */
+const insetParams = z.object({
+  /** The animation's own parameters, checked against its template when it is chosen. */
+  visual: z.record(z.string(), z.unknown()),
+  scale: z.number().min(0.4).max(0.9).default(0.62),
+  /** Seconds into the scene at which the card arrives; before that the footage plays alone. */
+  start: z.number().min(0).max(300).default(0),
+});
 const overlay = z.discriminatedUnion("template", [
+  insetParams.extend({ template: z.literal("inset") }),
   calloutParams.extend({ template: z.literal("callout") }),
   statParams.extend({ template: z.literal("stat") }),
   traceParams.extend({ template: z.literal("trace") }),
@@ -121,6 +133,8 @@ const overlay = z.discriminatedUnion("template", [
   logoParams.extend({ template: z.literal("logo") }),
 ]);
 
+/** Every animation that can be drawn over footage, including a card holding any other animation. */
+export const overlaySchema = overlay;
 export const OVERLAYS = ["callout", "stat", "trace", "mark", "logo"] as const;
 
 export interface TemplateDefinition {
@@ -334,16 +348,26 @@ export const TEMPLATES = {
     }),
   },
   globe: {
-    version: 2,
-    description: "Rotating night globe that turns to each place and draws connections between them, optionally in shaded relief",
-    tags: ["map", "globe", "internet"],
+    version: 3,
+    description: "Rotating night globe that turns to each place and draws connections between them, optionally in shaded relief; a link can be a flight: an airliner flies a raised arc above the globe, which turns beneath it",
+    tags: ["map", "globe", "internet", "planes"],
     params: z.object({
       kicker: text.optional(),
       heading: text,
       source: text.optional(),
       press,
       places: z.array(z.object({ label: text, lon: z.number().min(-180).max(180), lat: z.number().min(-90).max(90), cue })).min(2).max(8),
-      links: z.array(z.object({ from: z.number().int().min(0), to: z.number().int().min(0) })).max(10).default([]),
+      /**
+       * Connections. With fly, an airliner takes off from "from" as "to" is named and flies there
+       * above the globe (for "seconds", or a time that grows with the distance), the camera
+       * following it.
+       */
+      links: z
+        .array(z.object({ from: z.number().int().min(0), to: z.number().int().min(0), fly: z.boolean().default(false), seconds: z.number().min(1.5).max(10).optional() }))
+        .max(10)
+        .default([]),
+      /** Degrees a second the globe keeps turning on its own, for a slow drift. */
+      spin: z.number().min(-6).max(6).default(0),
       /** A whole-Earth relief picture (equirectangular), painted on the globe with day and night sides. */
       relief: still,
     }),
@@ -394,6 +418,42 @@ export const TEMPLATES = {
       /** The spot to move in on, as a share of the picture. */
       focus: z.object({ x: unit, y: unit }),
       zoom: z.number().min(1.2).max(4).default(2),
+      cue: cue.optional(),
+    }),
+  },
+  clipping: {
+    version: 1,
+    description: "A news clipping, report page or official statement lying on the desk: the camera moves down it while a yellow highlighter sweeps over the key lines on their cues, with the source and date",
+    tags: ["document", "quote", "text", "highlighter", "news"],
+    params: z.object({
+      kicker: text.max(30).optional(),
+      /** What the document is, as the narration names it: "Official statement", "Court filing", "Company report". Never a real outlet's name. */
+      source: text.max(60),
+      date: text.max(30).optional(),
+      headline: text.max(100),
+      /** The document's own words, set in type: only what the script quotes or reports. */
+      paragraphs: z.array(text.max(500)).min(1).max(4),
+      /** Phrases inside the paragraphs, written exactly as they are there, highlighted when the sentence is spoken. */
+      marks: z.array(z.object({ text: text.max(140), cue })).min(1).max(5),
+    }),
+  },
+  outline: {
+    version: 1,
+    description: "A real photograph with a hand-drawn marker outline round its subject and a label on a leader line, and up to two more callouts on cues",
+    tags: ["photo", "outline", "label", "annotation", "object"],
+    params: z.object({
+      kicker: text.max(30).optional(),
+      /** The subject's name, on the main label. */
+      label: text.max(40),
+      sub: text.max(70).optional(),
+      picture: image,
+      /** The subject's edge across the picture from 0 to 1, found by the system; without it a loose loop is drawn round "box". */
+      outline: z.array(z.tuple([unit, unit])).max(300).default([]),
+      /** The subject's bounding box as a share of the picture: left, top, right, bottom. */
+      box: z.tuple([unit, unit, unit, unit]).default([0.3, 0.25, 0.7, 0.75]),
+      /** Further points of interest: a short label on a leader line to a spot in the picture. */
+      callouts: z.array(z.object({ label: text.max(36), at: z.object({ x: unit, y: unit }), cue })).max(2).default([]),
+      /** When the outline is drawn. */
       cue: cue.optional(),
     }),
   },
@@ -455,7 +515,7 @@ export const TEMPLATES = {
     }),
   },
   stopmotion: {
-    version: 3,
+    version: 4,
     description: "Cut-out paper animation frame by frame: paper puppets walk, run, wave, point, cheer, shrug or hold up a sign; cars, buses, fuel trucks and bicycles pass; airliners taxi, stand or fly with a paper contrail; photo cut-outs, still or moving (cut from footage), walk, drive, fly, wave or pop in, alone or as a crowd with placards, over a drawn street, square, airport or sky, or a photograph printed in duotone",
     tags: ["collage", "people", "street", "stop-motion", "cut-out", "airport", "planes"],
     params: z.object({
@@ -538,7 +598,7 @@ export const TEMPLATES = {
           /** march: across the frame. stand: in place, bobbing. away: walking away towards the backdrop. */
           action: z.enum(["march", "stand", "away"]).default("stand"),
           /** Library cut-outs of people to build the crowd from, each used once (so as many people as pictures); left out, drawn puppets. */
-          pictures: z.array(still.unwrap().extend({ motion })).max(12).default([]),
+          pictures: z.array(still.unwrap().extend({ motion, /** The way a person photographed from the side faces; marching turns them to where they go. */ faces: z.enum(["left", "right"]).optional() })).max(12).default([]),
           print: z.enum(["colour", "mono", "duotone"]).default("mono"),
           signs: z.array(text.max(32)).max(6).default([]),
           from: unit.optional(),
@@ -663,6 +723,38 @@ export const TEMPLATES = {
       press,
     }),
   },
+  conduit: {
+    version: 1,
+    description: "A cutaway of moving signals or fluid through a junction. A bottleneck, splice or branching path changes on a cue. Illustrative only.",
+    tags: ["diagram", "system"],
+    params: z.object({
+      heading: text.max(48), left: text.max(25), right: text.max(25),
+      before: text.max(62), after: text.max(62), cue: cue.optional(),
+      mode: z.enum(["branch", "splice", "bottleneck"]),
+      look: z.enum(["night", "paper"]).default("night"),
+      source: text.max(90),
+    }),
+  },
+  units: {
+    version: 1,
+    description: "An exact count or part of a whole. Each tile represents one unit. Supply verified whole numbers and a source.",
+    tags: ["chart", "scale"],
+    params: z.object({
+      heading: text.max(44), label: text.max(34), source: text.max(90),
+      total: z.number().int().min(2).max(1200), selected: z.number().int().min(1).max(1200).optional(),
+      caption: text.max(78), cue: cue.optional(),
+    }).refine((v) => (v.selected ?? 0) <= v.total, "Selected count exceeds total"),
+  },
+  ledger: {
+    version: 1,
+    description: "Two to four paired labels and facts, revealed on cues. Use a split-flap board for schedules or a ruled page for evidence and open questions.",
+    tags: ["comparison", "evidence"],
+    params: z.object({
+      heading: text.max(48), source: text.max(90),
+      look: z.enum(["board", "paper"]),
+      rows: z.array(z.object({ label: text.max(24), detail: text.max(48), cue: cue.optional() })).min(2).max(4),
+    }),
+  },
   morph: {
     version: 1,
     description: "A pictogram is drawn, then turns into another as the headline changes: for a belief corrected, or one thing revealed to be another",
@@ -744,6 +836,8 @@ export const TEMPLATES = {
       focus: z.object({ x: unit, y: unit }).default({ x: 0.5, y: 0.5 }),
       /** An animation drawn on a transparent frame over the footage. */
       overlay: overlay.optional(),
+      /** The footage is shorter than the scene: its last frame is held as long as it takes, under an animation that fills the gap. */
+      fill: z.boolean().default(false),
     }),
   },
 } satisfies Record<string, TemplateDefinition>;
@@ -755,7 +849,7 @@ type VisualOf<Id extends TemplateId> = { template: Id } & z.infer<(typeof TEMPLA
 export type Visual = { [Id in TemplateId]: VisualOf<Id> }[TemplateId];
 
 const variants = (Object.keys(TEMPLATES) as TemplateId[]).map((id) =>
-  (TEMPLATES[id].params as z.ZodObject).extend({ template: z.literal(id) }),
+  (TEMPLATES[id].params as z.ZodObject).safeExtend({ template: z.literal(id) }),
 );
 
 export const visualSchema = z.discriminatedUnion(

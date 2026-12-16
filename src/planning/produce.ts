@@ -4,6 +4,7 @@ import { projects, researchSources } from "../db/schema.ts";
 import { PRODUCTION_TYPES, startProduction, type OutputSettings } from "../production/pipeline.ts";
 import { scriptSchema, type Script } from "../production/script.ts";
 import { STAND_IN_TAG } from "../production/quality.ts";
+import { WORD_CARDS } from "./model.ts";
 import { chaptersOf, checkResults } from "../scriptwriting/factcheck.ts";
 import { versionsOf } from "../scriptwriting/editing.ts";
 import { listCast } from "../media/cast.ts";
@@ -105,7 +106,8 @@ export function plannedScript(deps: PlanningDeps, projectId: string, music?: str
       title: scene.data.title,
       chapter: scene.data.chapter,
       // A footage scene still showing an animation has only its stand-in card.
-      tags: scene.data.footage && scene.data.source === "animation" ? [STAND_IN_TAG] : [],
+      // A picture put in by hand is no stand-in; only words on a card are.
+      tags: scene.data.footage && scene.data.source === "animation" && WORD_CARDS.includes(scene.data.visual.template) ? [STAND_IN_TAG] : [],
       narration: scene.data.sentences,
       spoken: scene.data.spoken,
       visual: scene.data.overlay && scene.data.visual.template === "clip" ? { ...scene.data.visual, overlay: scene.data.overlay } : scene.data.visual,

@@ -242,11 +242,28 @@ function Review(props: {
           <button disabled={busy || check.running} onClick={edit}>
             {t("Edit")}
           </button>
+          <a href={`/api/v1/projects/${id}/script.txt?version=${version.version}`} download>
+            {t("Download .txt")}
+          </a>
           {unchecked > 0 && (
             <button disabled={busy || check.running} onClick={() => request("POST", "factcheck", { version: version.version })}>
               {t("Check facts")}{check.costMicros ? ` (${t("at most {cost}", { cost: money(check.costMicros) })})` : ""}
             </button>
           )}
+          <label className="button">
+            {t("Upload .txt")}
+            <input
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              disabled={busy || check.running}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) request("POST", "upload", { version: version.version, text: await file.text() });
+              }}
+            />
+          </label>
           {!approved && (
             <button className="primary" disabled={busy || check.running} onClick={approve}>
               {t("Approve this script")}

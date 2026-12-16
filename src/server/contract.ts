@@ -5,6 +5,15 @@ export type { Fact };
 
 export const API = "/api/v1";
 
+type Live = typeof import("../youtube/live.ts");
+export interface LiveCounters {
+  state: ReturnType<Live["liveState"]>;
+  channel: ReturnType<Live["channelCounters"]>;
+  videos: ReturnType<Live["allCounters"]>;
+  note: string;
+}
+export type ChannelOverview = ReturnType<typeof import("../youtube/insights.ts").overview>;
+
 export type ProjectState =
   | "not_started"
   | "writing"
@@ -379,3 +388,5 @@ export interface PublishingIdeas {
   thumbnails: { words: string; picture: string; number: string }[];
   pinnedComment: string;
 }
+
+export type AiWorkspaceInfo = Awaited<ReturnType<typeof import("../mcp/workspace.ts").workspaceState>>;

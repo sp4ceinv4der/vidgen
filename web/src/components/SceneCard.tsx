@@ -19,6 +19,24 @@ const ANIMATIONS: [string, string][] = [
   ["logo", "Company logo"],
   ["stat", "Big figure"],
 ];
+/** Every other animation, laid over the footage as a card; the words are written from the scene's narration. */
+const CARDS: [string, string][] = [
+  ["clipping", "Document with highlighter"], ["statement", "Headline and big figure"], ["kinetic", "Moving words"], ["title", "Title card"],
+  ["map", "Map"], ["globe", "Globe"], ["timeline", "Timeline"], ["bars", "Bar chart"], ["line", "Line chart"], ["counter", "Counter"],
+  ["network", "Growing network"], ["flow", "Step-by-step flow"], ["sketch", "Hand-drawn diagram"], ["morph", "One thing becomes another"],
+  ["conduit", "Animated junction"], ["units", "Unit grid"], ["ledger", "Schedule or evidence board"],
+  ["hall", "Rows of identical units"], ["stopmotion", "Paper cut-out scene"], ["unfold", "Crumpled paper opens"], ["paper", "Sheet on a desk"],
+];
+const FOUND_LICENCES: [string, string][] = [
+  ["pexels", "Pexels licence"],
+  ["pixabay", "Pixabay licence"],
+  ["cc0", "CC0"],
+  ["cc-by", "CC BY (credit required)"],
+  ["public-domain", "Public domain"],
+  ["nasa", "NASA"],
+  ["no-known-restrictions", "No known restrictions"],
+];
+const emptyFound = { fileUrl: "", pageUrl: "", licence: "pexels", credit: "", description: "" };
 const CORNERS: [string, string][] = [
   ["top-left", "Top left"],
   ["top-right", "Top right"],
@@ -49,6 +67,7 @@ export function SceneCard(props: {
   const [wish, setWish] = useState("");
   const [example, setExample] = useState<{ name: string; mediaType: string; data: string; preview: string }>();
   const [dropExample, setDropExample] = useState(false);
+  const [found, setFound] = useState(emptyFound);
   const [upload, setUpload] = useState<{ file: string; data: string }>();
   const [uploadName, setUploadName] = useState("");
   const path = `/projects/${id}/scenes/${scene.key}`;
@@ -176,9 +195,16 @@ export function SceneCard(props: {
             <div className="actions">
               <select aria-label={t("Animation kind")} value={animation} onChange={(e) => setAnimation(e.target.value)}>
                 <option value="">{t("Animation: automatic")}</option>
-                {ANIMATIONS.map(([value, label]) => (
-                  <option key={value} value={value}>{t(label)}</option>
-                ))}
+                <optgroup label={t("Marks and labels")}>
+                  {ANIMATIONS.map(([value, label]) => (
+                    <option key={value} value={value}>{t(label)}</option>
+                  ))}
+                </optgroup>
+                <optgroup label={t("Cards over the footage")}>
+                  {CARDS.map(([value, label]) => (
+                    <option key={value} value={`template:${value}`}>{t(label)}</option>
+                  ))}
+                </optgroup>
               </select>
               <select
                 aria-label={t("Position")}
@@ -356,6 +382,47 @@ export function SceneCard(props: {
                 {t("Use a text card")}
               </button>
             </form>
+            <label className="button">
+              {busy ? t("Uploading…") : t("Upload a file from my computer")}
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png"
+                hidden
+                disabled={off}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void run(async () => {
+                    const response = await fetch(`${API}${path}/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "content-type": file.type }, body: file });
+                    if (!response.ok) throw new Error(((await response.json()) as { message?: string }).message ?? t("The upload failed."));
+                  });
+                }}
+              />
+            </label>
+            <details>
+              <summary>{t("Use footage I found online")}</summary>
+              <form
+                className="found"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(async () => {
+                    await send("POST", `${path}/found-footage`, Object.fromEntries(Object.entries(found).filter(([, v]) => v.trim())));
+                    setFound(emptyFound);
+                  });
+                }}
+              >
+                <input required type="url" placeholder={t("Direct link to the file (https, ends in .mp4, .mov, .webm, .jpg or .png)")} value={found.fileUrl} onChange={(e) => setFound({ ...found, fileUrl: e.target.value })} />
+                <input type="url" placeholder={t("Page where you found it (optional)")} value={found.pageUrl} onChange={(e) => setFound({ ...found, pageUrl: e.target.value })} />
+                <select aria-label={t("Licence")} value={found.licence} onChange={(e) => setFound({ ...found, licence: e.target.value })}>
+                  {FOUND_LICENCES.map(([value, label]) => (
+                    <option key={value} value={value}>{t(label)}</option>
+                  ))}
+                </select>
+                <input placeholder={t("Credit for the description (optional)")} value={found.credit} onChange={(e) => setFound({ ...found, credit: e.target.value })} />
+                <input placeholder={t("What it shows (optional)")} value={found.description} onChange={(e) => setFound({ ...found, description: e.target.value })} />
+                <button type="submit" disabled={off}>{busy ? t("Downloading…") : t("Download and use")}</button>
+              </form>
+            </details>
             {scene.candidates.length > 0 && (
               <ul className="candidates">
                 {scene.candidates.map((c) => (

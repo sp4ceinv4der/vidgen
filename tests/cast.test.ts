@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { runTool } from "../src/ffmpeg.ts";
-import { castCutout, listCast, type CastMember } from "../src/media/cast.ts";
+import { castCutout, isAirborne, listCast, type CastMember } from "../src/media/cast.ts";
 import { addMedia, mediaReference } from "../src/media/library.ts";
 import { castScenes, recast } from "../src/planning/cast.ts";
 import { visualSchema } from "../src/render/templates.ts";
@@ -70,14 +70,41 @@ test("planes keep flying, taxiing or standing; trucks drive", () => {
   assert.equal(played.actors[0]!.print, "colour");
 });
 
-test("a scene is recast whole or not at all", () => {
+test("a plane photographed in the air never taxis; flights prefer it", () => {
+  assert.equal(isAirborne("Cut-out: Boeing 747 climbing after take-off"), true);
+  assert.equal(isAirborne("Cut-out: a plain white twin-engine passenger jet, parked"), false);
+  const cast = [member(31, { role: "plane", airborne: true }), member(32, { role: "plane" }), member(33, { role: "plane" })];
+  const visual = stopmotion({
+    setting: "airport",
+    actors: [
+      { kind: "plane", action: "drive", from: 0, to: 0.5 },
+      { kind: "plane", action: "stand", at: 0.8 },
+      { kind: "plane", from: 0, to: 1, altitude: 0.6 },
+    ],
+  });
+  for (const turn of [0, 1, 2]) {
+    const played = recast(visual, cast, turn)!;
+    assert.ok(played.actors.slice(0, 2).every((a) => a.picture!.file !== hash(31)), `turn ${turn}: a tilted plane on the ground`);
+    assert.equal(played.actors[2]!.picture!.file, hash(31), `turn ${turn}: the flight takes the picture taken in flight`);
+  }
+  // With only pictures taken in flight, a plane on the ground cannot be played, so the scene keeps its drawn planes.
+  assert.equal(recast(visual, [member(31, { role: "plane", airborne: true })], 0), undefined);
+});
+
+test("a scene is recast whole, or loses whoever the cast cannot play", () => {
   const cast = [member(1, { motion: steps }), member(3, { role: "car" })];
   const bicycle = stopmotion({ actors: [{ kind: "person", action: "walk", from: 0, to: 1 }, { kind: "bicycle", from: 0, to: 1 }] });
   assert.equal(recast(bicycle, cast, 0), undefined, "no cast cyclist, so the puppets stay");
   const still = stopmotion({ actors: [{ kind: "person", action: "walk", from: 0, to: 1 }] });
   assert.equal(recast(still, [member(2, {})], 0), undefined, "a still photograph does not walk");
   const scenes = [{ visual: bicycle }, { visual: still }];
-  assert.deepEqual(castScenes(scenes, cast)[0], scenes[0]);
+  const played = castScenes(scenes, cast);
+  assert.deepEqual(
+    (played[0]!.visual as typeof bicycle).actors.map((a) => [a.kind, a.picture?.file]),
+    [["picture", hash(1)]],
+    "the walker is cast and the cyclist, with no picture to play it, leaves: no drawn puppet among photographs",
+  );
+  assert.deepEqual(castScenes([{ visual: still }], [member(3, { role: "car" })])[0], { visual: still }, "nobody to play anyone: the scene is left as it was");
 });
 
 test("a marching crowd filmed from behind walks away, footage in front, placards kept", () => {
@@ -130,4 +157,30 @@ test("only cut-outs the owner has looked at are cast, with the layout of moving 
     destroy(context);
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("only people filmed from the side walk across; marchers face where they go", () => {
+  const cast = [
+    member(31, { view: "away", motion: steps }),
+    member(32, { view: "side", faces: "left", motion: steps }),
+    member(33, { role: "bystander", view: "toward" }),
+  ];
+  const visual = stopmotion({
+    actors: [
+      { kind: "person", action: "walk", from: 1, to: 0.7 },
+      { kind: "person", action: "walk", from: 0, to: 0.35 },
+    ],
+  });
+  const played = recast(visual, cast, 0)!;
+  assert.deepEqual(played.actors.map((a) => [a.picture?.file, a.action]), [
+    [hash(32), "walk"],
+    [hash(33), "bob"],
+  ], "the one filmed from behind never slides sideways; a bystander stands in");
+  assert.equal(played.actors[1]!.at, 0.35, "where the walk would have ended");
+
+  const march = recast(stopmotion({ actors: [], crowd: { count: 6, action: "march", from: 1, to: 0.2 } }), [
+    member(41, { faces: "left", motion: steps }),
+    member(42, { faces: "right", motion: steps }),
+  ], 0)!;
+  assert.deepEqual(march.crowd!.pictures.map((p) => p.faces).sort(), ["left", "right"], "each marcher keeps the way its picture faces");
 });

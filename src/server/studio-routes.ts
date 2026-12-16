@@ -1,6 +1,9 @@
 // Scenes, generated clips, production, files and the keys and limits they need.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -36,6 +39,8 @@ import {
   planEstimate,
   retryPlan,
   searchScene,
+  useFoundFootage,
+  useUploadedFile,
   setVisual,
   startPlan,
   type PlanningDeps,
@@ -46,7 +51,7 @@ import { getVideoSettings, setVideoSettings } from "../pricing/budget.ts";
 import { activeRenders } from "../production/resources.ts";
 import { PRODUCTION_JOB, productionStatus, startProduction, type OutputSettings } from "../production/pipeline.ts";
 import type { Script } from "../production/script.ts";
-import { imagesIn } from "../render/templates.ts";
+import { imagesIn, type Visual } from "../render/templates.ts";
 import { latestRun } from "../scriptwriting/engine.ts";
 import { chaptersOf } from "../scriptwriting/factcheck.ts";
 import type { ScriptParams } from "../scriptwriting/model.ts";
@@ -54,7 +59,7 @@ import { versionsOf } from "../scriptwriting/editing.ts";
 import { priceOrNull } from "../services/llm.ts";
 import { narrate, SENTENCE_GAP_SECONDS } from "../tts/narration.ts";
 import { getProject, listProjects } from "../services/projects.ts";
-import { addOverlay, moveOverlay, OVERLAY_KINDS, removeOverlay } from "../planning/overlays.ts";
+import { addOverlay, fillGap, INSET_TEMPLATES, moveOverlay, OVERLAY_KINDS, removeOverlay, suggestOverlays } from "../planning/overlays.ts";
 import { buildPage } from "../render/page.ts";
 import { findScene } from "../planning/engine.ts";
 import {
@@ -100,6 +105,7 @@ const fileUrl = (relativePath: string) => `/files/${relativePath}`;
 
 const MARKS = { highlight: "жовте виділення", ring: "червоне коло", arrow: "стрілка", pulse: "пульсуюча мітка" } as const;
 function overlayText(overlay: NonNullable<SceneData["overlay"]>): string {
+  if (overlay.template === "inset") return `анімація — ${String((overlay.visual as { template?: string }).template)}`;
   if (overlay.template === "stat") return `${overlay.figure}: ${overlay.caption}`;
   if (overlay.template === "callout") return overlay.title;
   if (overlay.template === "logo") return overlay.name ? `картинка — ${overlay.name}` : "власна картинка";
@@ -281,8 +287,13 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     rewritten: await rewriteCards(planning, project(request.params).id),
   }));
 
+  server.post(`${API}/projects/:id/scenes/overlays`, async (request) => ({
+    made: await suggestOverlays(planning, project(request.params).id),
+  }));
+
   server.post(`${API}/projects/:id/scenes/:key/choose`, async (request) => {
     await chooseCandidate(...at(request.params), z.object({ index: z.number().int() }).parse(request.body).index);
+    await fillGap(...at(request.params));
     return {};
   });
   server.post(`${API}/projects/:id/scenes/:key/search`, async (request) => {
@@ -290,6 +301,48 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
       .object({ query: z.string().trim().min(2).max(100), kind: z.enum(["video", "image"]).default("video") })
       .parse(request.body);
     await searchScene(...at(request.params), body.query, body.kind);
+    return {};
+  });
+  // A file from the owner's computer, sent as it is (not wrapped in JSON, so large videos work).
+  server.addContentTypeParser(["video/mp4", "video/quicktime", "video/webm", "image/jpeg", "image/png"], (_request, payload, done) => done(null, payload));
+  server.post(`${API}/projects/:id/scenes/:key/upload`, { bodyLimit: 2 * 1024 * 1024 * 1024 }, async (request) => {
+    const { name } = z.object({ name: z.string().max(200).default("upload") }).parse(request.query);
+    const extension = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "image/jpeg": "jpg", "image/png": "png" }[String(request.headers["content-type"]).split(";")[0]!];
+    if (!extension) throw new Error("Upload an mp4, mov, webm, jpg or png file.");
+    const folder = await mkdtemp(path.join(os.tmpdir(), "documentary-upload-"));
+    try {
+      const file = path.join(folder, `upload.${extension}`);
+      await pipeline(request.body as NodeJS.ReadableStream, createWriteStream(file));
+      const target = at(request.params);
+      await useUploadedFile(...target, file, name);
+      await fillGap(...target);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+    return {};
+  });
+  // Footage the owner found online: downloaded with its licence and credit, then shown in the scene.
+  server.post(`${API}/projects/:id/scenes/:key/found-footage`, async (request) => {
+    const body = z
+      .object({
+        fileUrl: z.url({ protocol: /^https$/ }),
+        pageUrl: z.url().optional(),
+        licence: z.enum(["public-domain", "cc0", "cc-by", "pexels", "pixabay", "nasa", "no-known-restrictions"]),
+        credit: z.string().trim().max(200).optional(),
+        description: z.string().trim().max(300).optional(),
+      })
+      .parse(request.body);
+    // What is left out is filled in from the link: the site names the credit, the file names the footage.
+    const host = new URL(body.fileUrl).hostname.replace(/^www\./, "");
+    const file = decodeURIComponent(new URL(body.fileUrl).pathname.split("/").pop() ?? "").replace(/\.[^.]+$/, "");
+    const target = at(request.params);
+    await useFoundFootage(...target, {
+      ...body,
+      pageUrl: body.pageUrl || body.fileUrl,
+      credit: body.credit || `Footage: ${host}`,
+      description: body.description || file || host,
+    });
+    await fillGap(...target);
     return {};
   });
   server.put(`${API}/projects/:id/scenes/:key/visual`, async (request) => {
@@ -331,7 +384,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
   // The system chooses the animation; the owner can ask again or remove it.
   server.post(`${API}/projects/:id/scenes/:key/overlay`, { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
     const choice = z
-      .object({ picture: z.object({ data: z.string().min(1), name: z.string().max(40).optional() }).optional(), kind: z.enum(OVERLAY_KINDS).optional(), corner: z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]).optional() })
+      .object({ picture: z.object({ data: z.string().min(1), name: z.string().max(40).optional() }).optional(), kind: z.union([z.enum(OVERLAY_KINDS), z.custom<`template:${string}`>((v) => typeof v === "string" && v.startsWith("template:") && (v === "template:auto" || (INSET_TEMPLATES as readonly string[]).includes(v.slice(9))))]).optional(), corner: z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]).optional() })
       .parse(request.body ?? {});
     const [planning, id, key] = at(request.params);
     await addOverlay(planning, id, key, choice);
@@ -356,8 +409,8 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
       cues[index] = (at0 / total) * seconds;
       at0 += sentence.length;
     });
-    const html = buildPage({ visual: overlay, cues, frames: Math.round(seconds * 30), fps: 30, width: 1920, height: 1080 }, dataDir)
-      .replace("</head>", "<style>html,body,#stage{background:transparent!important}</style></head>")
+    const html = buildPage({ visual: overlay as unknown as Visual, cues, frames: Math.round(seconds * 30), fps: 30, width: 1920, height: 1080 }, dataDir)
+      .replace("</head>", `<style>${overlay.template === "inset" ? "html,body" : "html,body,#stage"}{background:transparent!important}</style></head>`)
       .replace("</body>", '<script>var built=document.fonts.ready.then(()=>window.ready());addEventListener("message",e=>{if(e.data&&typeof e.data.t==="number")built.then(()=>window.seek(e.data.t))})</script></body>');
     return reply.type("text/html").send(html);
   });
@@ -525,7 +578,36 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
     return {};
   });
 
+  // Working out every scene's state takes seconds of the server's one thread, and the pages ask every few
+  // seconds. While a render runs, that starves it, so the heavy part is reused for a while.
+  let productionCache: { at: number; infos: ProductionInfo[]; scenes: Map<string, Set<string>> } | undefined;
+  // Anything the owner changes shows at once.
+  server.addHook("onResponse", async (request) => {
+    if (request.method !== "GET") productionCache = undefined;
+  });
   server.get(`${API}/production`, async (): Promise<ProductionInfo[]> => {
+    if (!productionCache || Date.now() - productionCache.at > 15_000) {
+      const scenes = new Map<string, Set<string>>();
+      productionCache = { at: Date.now(), infos: productionInfos(scenes), scenes };
+    }
+    const { infos, scenes } = productionCache;
+    return infos.map((info) => ({ ...info, active: liveRenders(info.projectId, scenes.get(info.projectId)) }));
+  });
+
+  function liveRenders(projectId: string, sceneIds: Set<string> | undefined): ProductionInfo["active"] {
+    return activeRenders()
+      .filter((r) => r.sceneId.startsWith(`${projectId}/`) && sceneIds?.has(r.sceneId.slice(projectId.length + 1)))
+      .map((r) => {
+        const fraction = Math.min(0.99, r.bytes / r.expectedBytes);
+        const elapsed = (Date.now() - r.startedAt) / 1000;
+        return {
+          sceneId: r.sceneId.slice(projectId.length + 1), frames: r.frames, startedAt: r.startedAt, grewAt: r.grewAt, fraction,
+          remainingSeconds: fraction > 0.03 ? Math.round((elapsed / fraction) * (1 - fraction)) : null,
+        };
+      });
+  }
+
+  function productionInfos(sceneIdsByProject: Map<string, Set<string>>): ProductionInfo[] {
     // The latest production of each documentary.
     const latest = new Map(productionJobsOf().map((j) => [(j.payload as Payload).projectId, j]));
     const titles = new Map(listProjects(db).map((p) => [p.id, p.title]));
@@ -533,6 +615,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((job) => {
         const { projectId, script, output } = job.payload as Payload;
+        sceneIdsByProject.set(projectId, new Set(script.scenes.map((x) => x.id)));
         let status: ReturnType<typeof productionStatus>;
         const failures: string[] = [];
         try {
@@ -559,16 +642,8 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
           rendered: status?.rendered ?? 0,
           segments: status?.video ? script.scenes.length : (status?.segments ?? 0),
           scenes: status?.perScene ?? [],
-          active: activeRenders()
-            .filter((r) => script.scenes.some((x) => x.id === r.sceneId))
-            .map((r) => {
-              const fraction = Math.min(0.99, r.bytes / r.expectedBytes);
-              const elapsed = (Date.now() - r.startedAt) / 1000;
-              return {
-                sceneId: r.sceneId, frames: r.frames, startedAt: r.startedAt, grewAt: r.grewAt, fraction,
-                remainingSeconds: fraction > 0.03 ? Math.round((elapsed / fraction) * (1 - fraction)) : null,
-              };
-            }),
+          // Scene names repeat between documentaries (c3-s14 is in all of them), so a render is tagged with its project.
+          active: [],
           videoUrl: video ? fileUrl(video) : null,
           descriptionUrl: description && existsSync(toAbsolute(dataDir, description)) ? fileUrl(description) : null,
           quality: (render?.config as { quality?: Finding[] } | undefined)?.quality ?? [],
@@ -588,7 +663,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
           updatedAt: job.updatedAt,
         };
       });
-  });
+  }
 
   // The video editor.
   server.get(`${API}/projects/:id/editor`, async (request): Promise<EditorInfo> => {

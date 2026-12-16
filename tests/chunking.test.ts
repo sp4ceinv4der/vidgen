@@ -66,7 +66,7 @@ function segmentFiles(projectId: string) {
 /** The previous way of composing: every clip in one filter graph, encoded in one pass. */
 async function singlePass(script: Script, { timeline, clips }: Config, destination: string) {
   const { fps, scenes, totalFrames, transitionFrames } = timeline;
-  const names = { fade: "fade", dip: "fadeblack", wipe: "smoothleft" };
+  const names = { fade: "fade", dip: "fadeblack", wipe: "smoothleft", lay: "slideup" };
   const filters = clips.map((_, i) => `[${i}:v]fps=${fps},settb=AVTB[c${i}]`);
   let video = "c0";
   for (let i = 1; i < clips.length; i++) {

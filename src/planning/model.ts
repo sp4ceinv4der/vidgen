@@ -3,6 +3,7 @@ import { z } from "zod";
 import { production } from "../production/config.ts";
 import type { StockItem } from "../providers/stock/types.ts";
 import type { Overlay, Visual } from "../render/templates.ts";
+import { FILM_LIMITS, WORD_CARDS } from "../production/variety.ts";
 import { TEMPLATES } from "../render/templates.ts";
 import { CARD_RULES } from "./cards.ts";
 import { PLANNABLE } from "./visuals.ts";
@@ -28,14 +29,14 @@ export interface FootageWish {
 export interface SceneData {
   chapter: string;
   title: string;
-  transition: "fade" | "dip" | "wipe";
+  transition: "fade" | "dip" | "wipe" | "lay";
   sentences: string[];
   /** The sentences with delivery tags, for voices that act on them. */
   spoken?: string[];
   /** Always renderable: a card stands in until footage is chosen. */
   visual: Visual;
   /** A person or company whose picture is still to be found for the card. */
-  figure?: { kind: "person" | "company" | "place"; name: string };
+  figure?: { kind: "person" | "company" | "place" | "object"; name: string };
   source: "animation" | "stock" | "ai";
   footage?: FootageWish;
   searched: boolean;
@@ -62,7 +63,7 @@ export const planSchema = z.object({
       title: z.string(),
       from: z.number().int(),
       to: z.number().int(),
-      transition: z.enum(["fade", "dip", "wipe"]),
+      transition: z.enum(["fade", "dip", "wipe", "lay"]),
       show: z.enum(["footage", ...PLANNABLE]),
       parameters: z.string(),
       shows: z.string(),
@@ -141,7 +142,28 @@ ${shots.map((s) => `- ${s.replace(/\s+/g, " ").slice(0, 160)}`).join("\n")}
 `
     : "";
 
+export { FILM_LIMITS, WORD_CARDS } from "../production/variety.ts";
+/** Crumpled or folded paper: striking once, tiresome when it keeps coming back. */
+export const PAPER_CARDS = ["unfold", "paper"];
+/** How many of each the whole documentary may have. */
+export const PAPER_LIMIT = 3;
+
+/** What the chapters planned so far showed, so this one adds what the film has not had yet. */
+const usedSoFar = (used: Record<string, number>, chapters: number) => {
+  const entries = Object.entries(used).filter(([, n]) => n > 0);
+  if (!entries.length) return "";
+  const paper = PAPER_CARDS.reduce((sum, id) => sum + (used[id] ?? 0), 0);
+  const unused = PLANNABLE.filter((id) => !used[id] && !WORD_CARDS.includes(id));
+  const spent = Object.entries(FILM_LIMITS).filter(([id, most]) => (used[id] ?? 0) >= most).map(([id]) => id);
+  const worn = entries.filter(([id, n]) => n >= Math.max(3, chapters / 2) && !["clip", "footage"].includes(id)).map(([id]) => id);
+  return `The chapters before this one already showed: ${entries.map(([id, n]) => `${id} ${n}`).join(", ")}.
+${unused.length ? `Not used yet, and better than another of the same: ${unused.join(", ")}.\n` : ""}${worn.length ? `Worn out: use ${worn.join(", ")} in this chapter only where nothing else can show the sentence.\n` : ""}${paper >= PAPER_LIMIT ? `No more "unfold" or "paper": the film has had its ${PAPER_LIMIT}.\n` : ""}${spent.length ? `Used up, so not in this chapter at all: ${spent.join(", ")}.\n` : ""}
+`;
+};
+
 export function planPrompt(input: {
+  /** Templates the chapters before this one used, with how often. */
+  used?: Record<string, number>;
   documentary: string;
   chapter: string;
   position: number;
@@ -164,7 +186,7 @@ ${input.notes || "(none)"}
 Approved narration, one numbered sentence per line:
 ${input.sentences.map((s, i) => `${i}. ${s}`).join("\n")}
 
-Divide these sentences into scenes. Every sentence belongs to exactly one scene, in order; give
+${usedSoFar(input.used ?? {}, input.chapters)}Divide these sentences into scenes. Every sentence belongs to exactly one scene, in order; give
 each scene's first and last sentence number as "from" and "to". A scene carries one main idea,
 usually 1 or 2 sentences and ${production.sceneSeconds.min} to ${production.sceneSeconds.max} seconds (about 2.5 words a second). Only a chart or map
 that needs reading may run longer. Do not use the same template twice running, use a map in at
@@ -172,8 +194,20 @@ most one scene of five, and use each of portrait, brand, line, counter, network,
 and morph wherever it fits instead of falling back on a map or words. Every 20 to
 40 seconds change the kind of picture noticeably (a large number, a map, a line of type after
 footage). Use still, readable compositions where the viewer needs time. Words alone on screen
-("kinetic", "statement", "unfold") are the weakest picture: never more than two such scenes
-running, and no more than one scene in three of them in a chapter.
+("kinetic", "statement", "unfold", "paper", "title") are the weakest picture: never two such scenes
+running, and no more than one scene in five of them in a chapter. Crumpled or folded paper
+("unfold", "paper") at most once in a chapter and ${PAPER_LIMIT} times in the whole film. Use "sketch"
+at most twice in a chapter: a diagram of parts is for the one system the chapter explains, not
+for every sentence.
+
+Real pictures hold attention better than drawings. Whenever a sentence names something that can
+be photographed or filmed (a person, a building, a machine, a place, an object, people doing
+something), show it: "footage", "place", "outline", "portrait", "brand" or a "stopmotion" scene built from
+photographs, rather than words or a diagram. Keep drawn graphics for numbers, comparisons,
+sequences and places on a map. In the whole film use at most ${Object.entries(FILM_LIMITS).map(([id, n]) => `${n} "${id}"`).join(", ")}.
+A "stopmotion" scene shows the story's own people, passengers, crowds or aircraft where they
+really were, never an analogy or a figure of speech ("like a car that rattles"), and every figure
+in it does something a photograph can play: walk, stand, wave, cheer, or a plane or vehicle moving.
 
 History is shown with real photographs of its time. Whenever the narration is about the past (an
 earlier decade, a machine, building, event or person that is no longer current), use "footage"
@@ -184,7 +218,9 @@ historical period the chapter mentions should get at least one such photograph.
 The film informs: prefer a drawn graphic wherever it can tell the viewer something that a
 picture would not. For each scene choose "show":
 - "map" when the words are about where something is, goes, connects, spreads or happens, and the
-  place is the point; "globe" for a worldwide network or links between far places; "timeline" for
+  place is the point; "globe" for a worldwide network or links between far places, or for flights between far
+  places (a link with "fly": true sends an airliner along it above the globe, which turns beneath
+  it; flights go one at a time); "timeline" for
   when; "bars" for comparing amounts; "statement" for one important figure; "line" for a stated
   series of values over time; "counter" for one large count; "network" for something that grew from
   a few to very many.
@@ -194,6 +230,9 @@ picture would not. For each scene choose "show":
 - "sketch" for how the parts of a system feed each other, cycles included (cooling, water, power,
   money): two to five parts with pictograms, joined by arrows whose "from" and "to" count the parts
   from 0. Give arrows the tone "cold" or "hot" for temperature, otherwise "ink".
+- "conduit" illustrates a junction, branching or congestion. Use cue for when the system changes. Label analogies honestly.
+- "units" for an exact count or subset. A tile is one unit. Give total and optional selected as verified integers.
+- "ledger" for a short schedule or paired evidence. Time the rows to their sentences. Label paraphrases as summaries.
 - "morph" for a belief corrected or one thing revealed to be another ("the cloud" is a building):
   two pictograms and two short headings, the second on the cue of the sentence with the turn; set
   "lights" for a building or machine at work. Once a chapter at most.
@@ -219,6 +258,21 @@ picture would not. For each scene choose "show":
   "altitude" 0 to 1 and a "climb": a take-off starts at altitude 0 and climbs 0.6 or more; below 0
   it descends), taxi ("drive") or wait at the stand ("stand", "at"), and fuel trucks ("kind"
   "truck"). A "caption" may carry a short line. Once a chapter at most.
+- "clipping" (a news clipping, report page or official statement lying on the desk, the camera moving
+  down it while a yellow highlighter sweeps over key lines) whenever the narration quotes or
+  reports a document, statement, ruling, report or article: "source" says what it is in words the
+  narration uses ("Official statement", "Company report"; never a real outlet's name), "date" if
+  stated, a "headline", one to four "paragraphs" set in type from the words the script quotes or
+  reports (nothing the script does not say), and one to five "marks": phrases copied exactly from
+  the paragraphs, each with the "cue" of the sentence that speaks it. Better than "kinetic" or
+  "statement" for any quoted words.
+- "outline" (a real photograph with a hand-drawn marker outline round its subject and a label)
+  whenever a sentence names one photographable object, machine, vehicle or building: give what to
+  look for in "subject" (for example "Cisco router"), its name as "label", "sub" for one short
+  line, "box" [left, top, right, bottom] where the subject probably is (leave it out if unsure),
+  and up to two "callouts" {"label","at":{"x","y"},"cue"} for named parts. The photograph and the
+  outline are found afterwards; if no free picture exists, a text card is used instead. Use it
+  in place of a word card or a diagram of one thing.
 - "portrait" whenever the narration names a real person who had the idea, made the decision or
   caused the event: give the full name in "subject", a "mood" (idea for an invention or insight,
   thinking, confusion, shock, anger, money) and one or two short lines. The picture is found
@@ -253,8 +307,8 @@ A "cue" is the number of a sentence counted from 0 within the scene. Show only f
 numbers that appear above, written with the same digits; never estimate a value for a chart.
 Coordinates are [longitude, latitude]. Keep on-screen text short.
 
-For "portrait" and "brand", leave "picture" out of "parameters"; "subject" is used for all other
-templates and footage as "".
+For "portrait", "brand" and "outline", leave "picture" and "outline" out of "parameters"; "subject"
+names the person, company or thing to find, and is "" for all other templates and footage.
 
 For "footage", set "parameters" to "" and give:
 - "shows": what should be visible, in one sentence;
@@ -274,8 +328,11 @@ ${CARD_RULES}
 
 In every scene "card" is a short line (under 60 characters) to show in large type if the chosen
 visual cannot be made. Fill unused string fields with "" and "queries" with [].
-"transition" is "fade" unless there is a jump in time or place ("dip") or the next step of one
-explanation ("wipe").
+"transition" says how the scene arrives. "lay" (the new picture is laid over the last one like a
+sheet of paper on a desk) when it carries straight on from the scene before: the next point, a
+figure after a picture, a card after a card. It should be the most common transition. "dip" for a
+jump in time or place, "wipe" for the next step of one explanation, and "fade" for a change of mood
+or into and out of footage.
 
 ${shotsToAvoid(input.shots)}Template schemas:
 ${templateGuide()}`;

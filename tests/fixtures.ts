@@ -48,6 +48,15 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
   search: { query: "a test query", results: [{ site: "example.org", title: "First", snippet: "Snippet", cue: 0 }, { site: "example.net", title: "Second", snippet: "Snippet" }] },
   portrait: { name: "A name", lines: [{ text: "A good idea", cue: 0 }], picture: picture, mood: "idea", cue: 0 },
   place: { label: "A place", sub: "A region", picture: picture, focus: { x: 0.5, y: 0.5 }, zoom: 2, cue: 0 },
+  clipping: {
+    kicker: "Kicker",
+    source: "Official statement",
+    date: "12 March",
+    headline: "A statement about a test",
+    paragraphs: ["The first paragraph says that something small happened on a Friday.", "The second paragraph says that nobody expected it, and that the cause is still unknown."],
+    marks: [{ text: "something small happened", cue: 0 }, { text: "the cause is still unknown", cue: 1 }],
+  },
+  outline: { kicker: "Kicker", label: "A test object", sub: "What it does", picture: picture, box: [0.3, 0.25, 0.7, 0.75], callouts: [{ label: "A part", at: { x: 0.4, y: 0.4 }, cue: 1 }], cue: 0 },
   unfold: { lines: ["A test"], body: ["A short line"], cue: 0 },
   stopmotion: { actors: [{ kind: "person", from: 0, to: 1, cue: 0 }, { kind: "car", from: 1, to: 0, cue: 1 }], caption: "A caption" },
   paper: { motion: "fold", lines: ["A test"], body: ["A short line"], cover: { lines: ["A cover"] }, cue: 1 },
@@ -55,6 +64,9 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
   logo: { picture, name: "A company", kicker: "Kicker", frame: "#2a6fdb", cue: 0 },
   brand: { picture, name: "A company", sub: "What it did", frame: "#2a6fdb", cue: 0 },
   mark: { style: "ring", box: [0.3, 0.25, 0.7, 0.75], outline: Array.from({ length: 24 }, (_, i): [number, number] => [0.5 + 0.2 * Math.cos((i / 24) * 6.283), 0.5 + 0.25 * Math.sin((i / 24) * 6.283)]), title: "The object", cue: 0 },
+  conduit: { mode: "branch", heading: "Where the signal goes", left: "One source", right: "Many receivers", before: "One link", after: "The route branches", cue: 1, source: "Illustration" },
+  units: { heading: "A small fleet", total: 24, selected: 7, label: "ships in port", caption: "Each tile represents one ship.", source: "Example figures" },
+  ledger: { look: "board", heading: "Departure board", rows: [{ label: "Northbound", detail: "On time", cue: 0 }, { label: "Southbound", detail: "Delayed", cue: 1 }], source: "Illustrative schedule" },
   morph: { kicker: "Kicker", from: { icon: "cloud", heading: "A first idea" }, to: { icon: "building", heading: "is a second one", highlight: "second", cue: 1 }, caption: "A caption under the picture", lights: true },
   flow: {
     kicker: "Kicker",
@@ -94,6 +106,24 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
 const press = { masthead: "A test documentary", section: "A chapter", copy: "Words of the narration. ".repeat(20) };
 export const stress = (
   [
+    {
+      template: "ledger", look: "paper", heading: "What would establish that a test took place?",
+      rows: [
+        { label: "Equipment compatibility", detail: "An independent report covering both systems" },
+        { label: "Date of approval", detail: "The original dated record" },
+        { label: "Later checks", detail: "An inspection after installation" },
+        { label: "Open questions", detail: "Who reviewed the results?" },
+      ], source: "Example",
+    },
+    {
+      template: "units", heading: "Facilities open during the holiday", total: 1200, selected: 1111,
+      label: "facilities reported as open", caption: "Each square represents one facility in this example.", source: "Example",
+    },
+    {
+      template: "conduit", mode: "splice", look: "paper", heading: "Changing one connection in a larger system",
+      left: "The original installation", right: "New equipment",
+      before: "Each section can work independently", after: "The connection between the two still needs to be tested", source: "Illustration",
+    },
     { template: "statement", kicker: "2011", headline: "A long earthquake name", figure: { value: "9.0–9.1", label: "Magnitude", cue: 0 }, details: [], press },
     { template: "statement", kicker: "Case", headline: "Courts disagreed on jurisdiction", figure: { value: "Not final", label: "Appeal ruling", cue: 0 }, details: [] },
     {

@@ -1,5 +1,8 @@
 # Documentary production platform
 
+For local read-only channel reports, Desktop OAuth setup, CSV imports and retention by scene,
+see [Flibustier channel intelligence](docs/YOUTUBE.md).
+
 Local-first production of narrated documentaries. Runs on Windows and macOS
 (only Windows has been fully tested).
 
@@ -185,6 +188,7 @@ under `documentary-data/cache/` can be left behind; they are rebuilt (the voice 
 download again on first use).
 
 Current status and limitations are in `docs/DEVELOPMENT_STATE.md`.
+Read-only access for an AI assistant (`npm run mcp`, AI Workspace page): `docs/MCP.md`.
 
 ## Third-party components
 

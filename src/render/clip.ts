@@ -66,7 +66,7 @@ export class ClipRenderer implements SceneRenderer {
     // The footage itself is part of the parameters: its file name is its content hash.
     const hash = createHash("sha256").update(readFileSync(new URL(import.meta.url)));
     // An overlay is drawn by a web template, so its code is part of the clip too.
-    if (visual.overlay) hash.update(this.base.fingerprint(visual.overlay));
+    if (visual.overlay) hash.update(this.base.fingerprint(visual.overlay as unknown as Visual));
     return hash.digest("hex");
   }
 
@@ -85,7 +85,7 @@ export class ClipRenderer implements SceneRenderer {
     const picture = found.streams.find((s) => s.codec_type === "video")!;
     const stretch = Math.min(Math.max(needed / available, 1), 1 / (visual.end !== undefined ? SLOWEST_CUT : SLOWEST));
     const hold = needed - available * stretch;
-    if (!(available > 0) || hold > LONGEST_HOLD_SECONDS) {
+    if (!(available > 0) || (hold > LONGEST_HOLD_SECONDS && !visual.fill)) {
       throw new NonRetryableError(
         `The footage gives ${Math.max(0, available).toFixed(1)}s but the scene lasts ${needed.toFixed(1)}s. ` +
           "Shorten the scene's narration, split the scene, or use longer footage.",
@@ -139,7 +139,7 @@ export class ClipRenderer implements SceneRenderer {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("**/*", (route) => route.abort());
-      await page.setContent(buildPage({ ...spec, visual: overlay }, this.dataDir));
+      await page.setContent(buildPage({ ...spec, visual: overlay as unknown as Visual }, this.dataDir));
       await page.evaluate("document.fonts.ready.then(() => window.ready())");
       if (errors.length) throw new NonRetryableError(`Overlay template failed: ${errors.join("; ")}`);
 

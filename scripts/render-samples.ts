@@ -16,7 +16,7 @@ import sharp from "sharp";
 import { runTool } from "../src/ffmpeg.ts";
 import { createSegmenter } from "../src/media/cutout.ts";
 import { frameColour } from "../src/media/logos.ts";
-import { findSubject, type Subject } from "../src/media/subject.ts";
+import { findPhotoSubject, findSubject, type Subject } from "../src/media/subject.ts";
 import { ClipRenderer } from "../src/render/clip.ts";
 import { imagePath } from "../src/render/page.ts";
 import { PlaywrightSceneRenderer } from "../src/render/renderer.ts";
@@ -252,6 +252,14 @@ const segments: Segment[] = [
     }),
   },
   {
+    name: "globe-flight", label: "globe · airliners fly above the globe as it turns beneath them", seconds: 14,
+    visual: () => ({
+      template: "globe", kicker: "In the air", heading: "Flights already flying carried on", source: NOTE, relief: RELIEF(), spin: 1,
+      places: [{ label: "London", lon: -0.45, lat: 51.47, cue: 0 }, { label: "New York", lon: -73.78, lat: 40.64, cue: 1 }, { label: "Chicago", lon: -87.9, lat: 41.98, cue: 2 }, { label: "Denver", lon: -104.67, lat: 39.86, cue: 3 }],
+      links: [{ from: 0, to: 1, fly: true }, { from: 1, to: 2, fly: true }, { from: 2, to: 3, fly: true }],
+    }),
+  },
+  {
     name: "search", label: "search · a query typed, results appear", seconds: 9,
     visual: {
       template: "search", kicker: "A question typed in 1998", query: "how do i find anything on the web", source: NOTE,
@@ -287,6 +295,26 @@ const segments: Segment[] = [
   {
     name: "artifact-green", label: "artifact · green block", seconds: 7,
     visual: () => ({ template: "artifact", kicker: "1958", year: "1958", lines: ["A computer", "for air defence"], block: "green", cue: 0, specs: [{ text: "AN/FSQ-7, built by IBM for SAGE", cue: 1 }], picture: { ...media("14c9e0b805"), cutout: true } }),
+  },
+  {
+    name: "clipping", label: "clipping · statement with a highlighter sweeping over key lines", seconds: 11,
+    visual: {
+      template: "clipping", kicker: "Sample", source: "Official statement", date: "Friday, 8 p.m.", headline: "Operators confirm a fault in the central system",
+      paragraphs: [
+        "At 8 p.m. the operators said that a fault had been found in the central routing system, and that engineers were working to isolate it.",
+        "They added that no data had been lost, but that the cause was still unknown and that the outage could last several hours. Customers were advised to wait for further notice.",
+        "A full report would follow once service was restored.",
+      ],
+      marks: [{ text: "a fault had been found", cue: 1 }, { text: "the cause was still unknown", cue: 2 }, { text: "wait for further notice", cue: 3 }],
+    },
+  },
+  {
+    name: "outline", label: "outline · photograph with a marker outline, label and callouts", seconds: 10,
+    visual: async () => {
+      const picture = { file: "content/images/web/eniac-1946.jpg", credit: "ENIAC, U.S. Army photo. Public domain" };
+      const seen = await findPhotoSubject(createSegmenter(join(dataDir, "cache", "models")), imagePath(picture.file, dataDir));
+      return { template: "outline", kicker: "Sample", label: "The first computer's operator", sub: "Found by the local model", picture, ...(seen ?? { box: [0.25, 0.2, 0.8, 0.85] }), callouts: [{ label: "Vacuum tubes", at: { x: 0.45, y: 0.3 }, cue: 2 }], cue: 1 };
+    },
   },
   {
     name: "unfold", label: "unfold · crumpled paper opens into a page", seconds: 9,
@@ -482,6 +510,18 @@ const segments: Segment[] = [
     },
   },
   {
+    name: "conduit", label: "conduit · branching signal", seconds: 8,
+    visual: { template: "conduit", mode: "branch", heading: "Where the signal goes", left: "One source", right: "Many receivers", before: "One link", after: "The route branches", cue: 1, source: "Illustration" },
+  },
+  {
+    name: "units", label: "units · one tile per ship", seconds: 8,
+    visual: { template: "units", heading: "A small fleet", total: 24, selected: 7, label: "ships in port", caption: "Each tile represents one ship.", source: "Example figures" },
+  },
+  {
+    name: "ledger", label: "ledger · departure board", seconds: 8,
+    visual: { template: "ledger", look: "board", heading: "Departure board", rows: [{ label: "Northbound", detail: "On time", cue: 0 }, { label: "Southbound", detail: "Delayed", cue: 1 }], source: "Illustrative schedule" },
+  },
+  {
     name: "morph", label: "morph · one pictogram turns into another", seconds: 8,
     visual: {
       template: "morph", kicker: "There is no cloud", from: { icon: "cloud", heading: "\u201cThe cloud\u201d" },
@@ -541,6 +581,30 @@ const segments: Segment[] = [
     visual: async () => ({
       ...footage(COURTHOUSE.source, COURTHOUSE.start),
       overlay: { template: "trace", outline: (await outlineOf(media(COURTHOUSE.source).file, COURTHOUSE.start)).outline, kicker: "Sample", title: COURTHOUSE.title, cue: 1 },
+    }),
+  },
+  {
+    name: "overlay-card-clipping", label: "card · a document with a highlighter laid over footage", seconds: 10,
+    visual: () => ({
+      ...footage(COURTHOUSE.source, COURTHOUSE.start),
+      overlay: {
+        template: "inset", scale: 0.62,
+        visual: {
+          template: "clipping", source: "Court filing", date: "Sample", headline: "The court rules on the case",
+          paragraphs: ["The judge said the ruling stood, and that the appeal had been refused after a short hearing."],
+          marks: [{ text: "the appeal had been refused", cue: 1 }],
+        },
+      },
+    }),
+  },
+  {
+    name: "overlay-card-gap", label: "card · short footage, an animation fills the rest", seconds: 11,
+    visual: () => ({
+      ...footage(COURTHOUSE.source, COURTHOUSE.start, { end: 3.5, fill: true }),
+      overlay: {
+        template: "inset", scale: 0.62, start: 5,
+        visual: { template: "statement", kicker: "Sample", headline: "The footage ends, the story goes on", details: [{ text: "An animation takes over", cue: 3 }], figure: { value: "10 s", label: "of footage, 25 s of story", cue: 3 } },
+      },
     }),
   },
   { name: "overlay-highlight", label: "mark · highlight", seconds: 7, visual: mark("highlight", COURTHOUSE) },

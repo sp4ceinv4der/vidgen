@@ -6,11 +6,11 @@ import { landCrossings } from "../render/map.ts";
 /** Templates the planner may fill. compare, counter and section draw ships and canals only. */
 export const PLANNABLE = [
   "title", "map", "timeline", "bars", "statement", "kinetic", "portrait", "brand", "line", "counter", "network", "globe", "unfold", "place",
-  "flow", "sketch", "morph", "hall", "paper", "stopmotion",
+  "flow", "sketch", "morph", "hall", "paper", "stopmotion", "clipping", "outline", "conduit", "units", "ledger",
 ] as const;
 
 /** Cards that show a real person or a company: the planner names them, and the picture is found afterwards. */
-export const FIGURES = { portrait: "person", brand: "company", place: "place" } as const;
+export const FIGURES = { portrait: "person", brand: "company", place: "place", outline: "object" } as const;
 /** Stands in for the picture until it is found; never rendered. */
 export const PENDING_PICTURE = { file: `media/${"0".repeat(64)}.png`, credit: "Not found yet" };
 
@@ -79,6 +79,15 @@ function claimedNumbers(visual: Visual): string[] {
       return digits(visual.lines.map((l) => l.text).join(" "));
     case "title":
       return digits([visual.title, visual.subtitle ?? ""].join(" "));
+    case "units":
+      return [
+        String(visual.total), ...(visual.selected === undefined ? [] : [String(visual.selected)]),
+        ...digits([visual.heading, visual.label, visual.caption].join(" ")),
+      ];
+    case "conduit":
+      return digits([visual.heading, visual.left, visual.right, visual.before, visual.after].join(" "));
+    case "ledger":
+      return digits([visual.heading, ...visual.rows.flatMap((r) => [r.label, r.detail])].join(" "));
     case "morph":
       return digits([visual.from.heading, visual.to.heading, visual.caption ?? ""].join(" "));
     case "flow":
@@ -89,6 +98,10 @@ function claimedNumbers(visual: Visual): string[] {
       return digits([visual.heading, visual.tag ?? ""].join(" "));
     case "paper":
       return digits([...visual.lines, ...visual.body, ...(visual.cover?.lines ?? [])].join(" "));
+    case "clipping":
+      return digits([visual.headline, visual.date ?? "", ...visual.paragraphs].join(" "));
+    case "outline":
+      return digits([visual.label, visual.sub ?? "", ...visual.callouts.map((c) => c.label)].join(" "));
     case "stopmotion":
       return digits([visual.heading ?? "", visual.caption ?? "", ...visual.actors.map((a) => a.sign ?? "")].join(" "));
     default:
@@ -128,6 +141,8 @@ export function checkVisual(
   // Added when the video is produced, from what is really in it.
   delete params.press;
   delete params.picture;
+  // The subject's edge is found on the picture itself, never written by the model.
+  delete params.outline;
   // Photo cut-outs in a stop-motion scene come from the library too; drawn puppets need none.
   if (proposal.template === "stopmotion" && Array.isArray(params.actors)) {
     params.actors = (params.actors as Record<string, unknown>[])
@@ -146,6 +161,13 @@ export function checkVisual(
   }
   const visual = parsed.data;
   if (cuesIn(visual).some((cue) => cue >= sentences)) return { problem: "a cue has no sentence" };
+
+  if (visual.template === "clipping") {
+    // A highlight has to land on words the page really has.
+    const flat = visual.paragraphs.join("\n").toLowerCase();
+    const lost = visual.marks.find((m) => !flat.includes(m.text.toLowerCase()));
+    if (lost) return { problem: `marks: "${lost.text}" is not written in the paragraphs` };
+  }
 
   if (visual.template === "sketch") {
     const loose = visual.links.find((l) => l.from === l.to || l.from >= visual.parts.length || l.to >= visual.parts.length);

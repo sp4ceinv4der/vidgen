@@ -36,7 +36,8 @@ export function creditLines(scenes: Script["scenes"], music?: Script["music"]): 
 export function disclosureLine(scenes: Script["scenes"]): string {
   const visuals = scenes.map((s) => s.visual);
   const generated =
-    values(visuals, "label").includes(GENERATED_LABEL) || values(visuals, "credit").some((c) => c.startsWith(GENERATED_LABEL));
+    values(visuals, "label").includes(GENERATED_LABEL) ||
+    values(visuals, "credit").some((c) => c.startsWith(GENERATED_LABEL) || c.startsWith("Generated with"));
   return `The narration is a synthetic voice.${generated ? " Some scenes are AI-generated illustrations; they are not footage of real events." : ""}`;
 }
 

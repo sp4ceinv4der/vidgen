@@ -42,6 +42,15 @@ export function dress<T extends Scene>(scenes: T[], title: string, media: Media[
     return [...described[i]!].reduce((sum, stem) => sum + weight(stem) * ((read.has(stem) ? 2 : 0) + (heard.has(stem) ? 1 : 0)), 0);
   };
 
+  // A picture must share a word with what the card itself says: narration alone is not enough to
+  // put a photograph beside a line it has nothing to do with.
+  const reads = (scene: Scene, i: number) => {
+    const visual = scene.visual;
+    const lines: (string | { text: string })[] = "lines" in visual ? visual.lines : [];
+    const read = stems(lines.map((l) => (typeof l === "string" ? l : l.text)).join(" "));
+    return [...described[i]!].some((stem) => read.has(stem));
+  };
+
   // Only a picture of what the card is about: a still that merely comes next in the chapter (power
   // lines beside "training a model") is worse than none. The closest pairs across the whole video
   // are matched first, so a picture goes to the card it suits best. Each picture once, and not
@@ -56,7 +65,7 @@ export function dress<T extends Scene>(scenes: T[], title: string, media: Media[
         ? [{ index, shot: s, score: relevance(scene, i) }]
         : [],
     );
-  }).filter((p) => p.score >= RELEVANT).sort((a, b) => b.score - a.score || a.index - b.index);
+  }).filter((p) => p.score >= RELEVANT && reads(scenes[p.index]!, shown.indexOf(p.shot))).sort((a, b) => b.score - a.score || a.index - b.index);
   const picked = new Map<number, (typeof shown)[number]>();
   const used = new Set<string>();
   for (const { index, shot } of pairs) {

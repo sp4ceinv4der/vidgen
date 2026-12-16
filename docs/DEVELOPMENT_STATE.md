@@ -1,6 +1,6 @@
 # Development state
 
-Last updated: 2026-12-13.
+Last updated: 2026-12-16.
 
 ## Milestones
 
@@ -15,6 +15,58 @@ Last updated: 2026-12-13.
 | 4 | First real video provider, HTTP API, dashboard, benchmarking | Provider, API and screens built (`docs/UI.md`); benchmark not started |
 
 Do not start a step without the owner's approval.
+
+## Read-only MCP server and AI Workspace (2026-12-16)
+
+`npm run mcp` serves 14 read-only tools on `127.0.0.1:8787/mcp` (official TypeScript SDK,
+Streamable HTTP, stateless) from `src/mcp/`, over the same SQLite database, saved YouTube reports
+and repository files. No new paid API. The AI Workspace page switches the server and each tool,
+shows the connection and commands, copies context exports and lists the tool-call log (table
+`mcp_calls`, migration 0009). Tested with the SDK client in `tests/mcp.test.ts`; not yet connected
+through the tunnel in ChatGPT (the demo server still holds the tunnel until it is stopped).
+Setup, limits and data gaps: `docs/MCP.md`.
+
+## Animations over footage where they fit (2026-12-15)
+
+From the owner's ask to add animations to stock and AI footage "where they really fit":
+`suggestOverlays` (`src/planning/overlays.ts`) reads every footage scene with its narration and
+neighbours in one call to the planning writer, picks at most one in three (never adjacent, never
+where a neighbouring card already shows the same name or figure, never on mood shots or jokes),
+and makes each pick through `addOverlay`, so subject finding, figure checks and logo licences are
+unchanged. A mark needs one object found in the footage and a logo a licensed picture; otherwise
+it falls back to a label. Scenes with an animation keep it. `documentary overlays <project>` and
+"Animate over footage" on the Scenes screen. Free. Not covered by a test (no fake-model harness
+for `addOverlay` yet). First use, "One Router": 6 of 36 footage scenes; three texts tightened by
+hand (a caption cut with "…", a figure that dropped "about", repeated wording).
+
+## Planes on the ground stay level (2026-12-15)
+
+Cut-outs of planes photographed in the air (flying, taking off, climbing, from the description:
+`isAirborne` in `src/media/cast.ts`) no longer play planes that taxi or stand: they tilted on the
+tarmac. Flights prefer them. The BA 747 cut-out's description now says it is climbing. Test in
+`tests/cast.test.ts`. Three photos the owner had from ChatGPT had no traceable source or licence
+(one looks like agency news photography), so licensed pictures of the same subjects were used:
+a public-domain U.S. Air Force controller at a radar scope (`place`, scene c2-s1 of "One
+Router") and a Pixabay apron in the rain as the backdrop of the gates cut-out scene (c5-s3).
+No licensed photo of jets queued for take-off was found (Pexels refused, Commons search busy).
+
+## Smoother cut-outs and flights over the globe (2026-12-14)
+
+From the owner's ask for a smoother, catchier video during "One Router" production:
+- `stopmotion` version 4: poses, the hand-placed jitter and footage frames still step 12 times a
+  second, but where things are (travel, flight paths, contrails, exhaust, drifting clouds and the
+  slow camera push, now eased) follows the video's own time, so planes and cars glide instead of
+  juddering across the frame. Every cached stop-motion scene is drawn again.
+- `globe` version 3: a link with `fly` sends an airliner (drawn from above, with a ground shadow)
+  along a raised arc that lifts with distance, leaving a dashed trail; flights go one at a time,
+  each taking off as its destination is named or when the one before has landed, and the camera
+  follows the plane so the globe turns beneath it. `spin` adds a slow drift. Labels that would
+  overlap step down. The planner is told about flights. Sample `globe-flight`
+  (`documentary-data/samples/globe-flight.mp4`); airport reel again in `sample-faa-smooth.mp4`.
+- xAI reported $0.03 a second for `grok-imagine-video-1.5-lite` clips (eight on 2026-12-14),
+  against $0.02 in `config/pricing.json`: the price needs checking at the source before it is
+  changed, and until then estimates and reservations are a third too low.
+- Pexels answered 401 to every search during that planning: its key needs renewing.
 
 ## Shorts step (2026-12-13)
 
@@ -247,3 +299,48 @@ Wikimedia Commons), suggested AI clips, and the Scenes, Production, Files and se
 - Old narration, clips and renders are never cleaned up.
 - After a hard kill, resuming waits up to 60 s for the dead process's job locks to expire.
 - The memory guard only delays new parallel steps, and is off on macOS.
+
+## Owner's frame-by-frame review: variety, transitions, walking (2026-12-15)
+
+- **Walking backwards fixed.** Someone crossing the frame is cast only from footage filmed from the
+  side (`src/planning/cast.ts`); with none left, a bystander stands where the walk would end.
+  Marching crowd cut-outs face where the crowd goes and keep the way their picture faces (they were
+  mirrored at random in `stopmotion.js`).
+- **No drawn puppets among photographs.** When a scene cannot be cast whole, the figures the cast
+  cannot play leave it. The quality report warns about any drawn figure that remains.
+- **"lay" transition** (`src/production/compose.ts`): the next scene slides up over the last like a
+  sheet laid on a desk, with a soft shadow, while the old one stays still. The planner is told to
+  make it the most common transition.
+- **Planner variety** (`src/planning/model.ts`, `engine.ts`): each chapter is told what earlier
+  chapters used, what is still unused and what is used up. Word cards (kinetic, statement, unfold,
+  paper, title) at most one scene in five; crumpled/folded paper at most 3 per film; film-wide caps
+  for morph, counter, stopmotion, sketch, flow, statement, kinetic, hall, globe (`FILM_LIMITS`);
+  real pictures before diagrams; stop-motion only for the story's real people and aircraft.
+- A scene given a picture by hand is no longer reported as a text card standing in for footage.
+- **Built since (2026-12-15)**: `clipping` (a document with a highlighter sweeping over key lines,
+  camera moving down it) and `outline` (a photograph with a marker outline round the subject's real
+  edge, a label and callouts). Both are plannable (`FILM_LIMITS`: 5 and 10) and render in
+  `scripts/render-samples.ts`. Still to do (`docs/IMPROVEMENT_PLAN.md`, "Next to build", items 3 to
+  5): stills shown as `outline` instead of word cards when footage is missing; the planner's limits
+  enforced after the answer, not only asked for; quality warnings for templates over their caps.
+
+### Where "One Router" stands (project `6b83d6b6-bc15-4105-ad44-5421323aa086`)
+
+1. The video rendered on 2026-12-15 (21:45, plan `40234801…`) was **not approved**: the owner's
+   review above.
+2. Script **v6** ("The Team on the Bus: How One Friday Left America Stranded", 2,495 words, about
+   17 minutes) is a draft retold with the owner's notes (fewer technical details, a hook every 30
+   to 60 s, people and stakes). Its fact-check found 25 problems, one contradicted ("the sky was
+   open"), several overstated or invented hook lines, and two claims resting only on the
+   self-published Crucibel Journal paper. Next: one correction pass that hedges or cuts those,
+   ideally longer (towards 25 minutes), then the **owner approves** it in the studio.
+3. Then, preferably after the templates above are built: plan scenes again, run `overlays`,
+   produce (narration is re-recorded with `grok:leo`, about $0.30), and check one frame per scene
+   before asking for final approval.
+4. Owner questions still open: where the two "own" uploaded pictures (technician at an avionics
+   bay, server rack product shot; used in c3-s8, c3-s12, c7-s4) came from. If from ChatGPT or the
+   web they are unlicensed and must go (see `docs/MEDIA.md`). Also: six cutout-art pictures await
+   keep or discard; the xAI clip price in `config/pricing.json` ($0.02/s) differs from what was
+   charged ($0.03/s) and needs checking at the source; the Pexels key returns 401.
+5. Running a worker while the studio server also renders overloads the machine (a page screenshot
+   timed out 3 times); run one at a time.

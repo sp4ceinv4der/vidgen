@@ -11,6 +11,8 @@ import { Production } from "./pages/Production.tsx";
 import { Scenes } from "./pages/Scenes.tsx";
 import { Script } from "./pages/Script.tsx";
 import { Settings } from "./pages/Settings.tsx";
+import { Channel } from "./pages/Channel.tsx";
+import { AiWorkspace } from "./pages/AiWorkspace.tsx";
 
 export function App() {
   const route = useRoute();
@@ -38,10 +40,14 @@ function page(route: string) {
     return tab ? <Scenes key={project} id={project} /> : <Script key={project} id={project} />;
   }
   switch (route) {
+    case "/channel":
+      return <Channel />;
     case "/":
       return <Documentaries />;
     case "/production":
       return <Production />;
+    case "/ai":
+      return <AiWorkspace />;
     case "/files":
       return <Files />;
     case "/settings":

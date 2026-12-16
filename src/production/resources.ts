@@ -102,7 +102,7 @@ export function removeStalePartials(folders: string[], olderThanMs = 60 * 60_000
 export const renderLimitMs = (frames: number, size: { width: number; height: number } = { width: 1920, height: 1080 }) =>
   600_000 + frames * 3_000 * Math.max(1, (3 * size.width * size.height) / (1920 * 1080));
 
-/** A render in progress, for the production page. */
+/** A render in progress, for the production page. The scene is named "project/scene": scene names repeat between documentaries. */
 export interface RenderActivity {
   sceneId: string;
   frames: number;

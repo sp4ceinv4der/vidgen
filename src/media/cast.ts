@@ -22,7 +22,12 @@ export interface CastMember {
   faces: "left" | "right";
   /** Set for a moving cut-out: its sprite sheet's layout. */
   motion?: Pick<MotionCut, "frames" | "columns" | "rate">;
+  /** A plane photographed in the air (flying, taking off, climbing): it tilts, so it never plays one on the ground. */
+  airborne?: boolean;
 }
+
+/** Whether a cut-out's description shows a plane in the air. */
+export const isAirborne = (description: string) => /\b(flying|in flight|taking off|take-?off|climb(ing)?|airborne)\b/i.test(description);
 
 /** Whether a library entry is a cut-out (still or moving) and so may be cast. */
 export const isCutout = (item: Pick<Media, "description" | "kind">) =>
@@ -32,7 +37,8 @@ export function castCutout(db: Db, reference: string, part: { role: Role; view: 
   const item = db.select().from(media).where(eq(media.relativePath, `library/${reference}`)).get();
   if (!item) throw new Error(`${reference} is not in the media library`);
   if (!isCutout(item)) throw new Error(`${reference} is not a cut-out; make one with \`media motion\` or from a pictured card`);
-  if (item.origin === "generated") throw new Error("Generated pictures are not cast");
+  // A generated picture reaches the library only once the owner has approved it; the video's
+  // description then says that some scenes are AI-generated illustrations.
   const values = { hash: item.hash, ...part, createdAt: Date.now() };
   db.insert(castMembers).values(values).onConflictDoUpdate({ target: castMembers.hash, set: part }).run();
 }
@@ -57,6 +63,7 @@ export function listCast(db: Db): CastMember[] {
         role: part.role,
         view: part.view,
         faces: part.faces,
+        ...(part.role === "plane" && isAirborne(item.description) && { airborne: true }),
         ...(layout && { motion: { frames: layout.frames, columns: layout.columns, rate: layout.rate } }),
       };
     });

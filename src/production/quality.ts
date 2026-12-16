@@ -7,6 +7,7 @@ import { overlap, stems } from "../words.ts";
 import { production } from "./config.ts";
 import type { Script } from "./script.ts";
 import type { SceneAudio, Timeline } from "./timeline.ts";
+import { FILM_LIMITS, WORD_CARDS } from "./variety.ts";
 
 const exec = promisify(execFile);
 
@@ -26,8 +27,6 @@ export interface Measured {
 
 /** Scenes that show footage or photographs, where a repeat is noticed. */
 const PICTURES = ["clip", "photo"];
-/** Words alone on screen. */
-const WORDS = ["kinetic", "statement", "unfold"];
 /** Mean colour difference (0 to 1) of two small frames below which they are the same shot. */
 export const LOOKALIKE = 0.05;
 /**
@@ -152,8 +151,35 @@ export function reviewProduction(
   });
   if (long.length) add("warning", "visual", `Scenes much longer than ${min} to ${max} seconds: ${list(long)}.`);
 
+  // Cut-out scenes are played by photographs; a drawn puppet among them looks like a children's book.
+  const drawn = script.scenes.filter((s) => s.visual.template === "stopmotion" && (s.visual.actors.some((a) => a.kind !== "picture" && a.kind !== "placard") || (s.visual.crowd && !s.visual.crowd.pictures.length)));
+  if (drawn.length) add("warning", "visual", `Drawn figures instead of photo cut-outs: ${list(drawn.map((s) => s.id))}. Cast more cut-outs or show something else.`);
+
   const standIns = script.scenes.filter((s) => s.tags.includes(STAND_IN_TAG)).map((s) => s.id);
   if (standIns.length) add("warning", "visual", `Text cards standing in for missing footage: ${list(standIns)}.`);
+
+  const counts = new Map<string, number>();
+  const headlines = new Map<string, string[]>();
+  const truncated: string[] = [];
+  for (const { id, visual } of script.scenes) {
+    counts.set(visual.template, (counts.get(visual.template) ?? 0) + 1);
+    // Casting can change the background while leaving the same sentence on two cards.
+    if (visual.template === "kinetic") {
+      const key = visual.lines.map((l) => l.text).join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+      headlines.set(key, [...(headlines.get(key) ?? []), id]);
+    }
+    if (visual.template === "clip" && visual.overlay?.template === "stat" && /(?:…|\.\.\.)\s*$/.test(visual.overlay.figure)) {
+      truncated.push(id);
+    }
+  }
+  const over = Object.entries(FILM_LIMITS).flatMap(([name, limit]) => {
+    const count = counts.get(name) ?? 0;
+    return count > limit ? [`${name} (${count}, target at most ${limit})`] : [];
+  });
+  if (over.length) add("warning", "visual", `The final scene plan exceeds the film limits for ${list(over)}.`);
+  const duplicates = [...headlines.values()].filter((ids) => ids.length > 1).map((ids) => ids.join(" and "));
+  if (duplicates.length) add("warning", "visual", `Repeated card wording in ${list(duplicates)}. Check the narration before merging.`);
+  if (truncated.length) add("warning", "visual", `Check the incomplete figure on footage in ${list(truncated)}.`);
 
   const repeated = script.scenes.flatMap((scene, i) => {
     const template = scene.visual.template;
@@ -166,7 +192,7 @@ export function reviewProduction(
   // is not words alone.
   let run = 0;
   const wordy = script.scenes.flatMap((scene) => {
-    const alone = WORDS.includes(scene.visual.template) && !picturesOf(scene.visual).length;
+    const alone = WORD_CARDS.includes(scene.visual.template) && !picturesOf(scene.visual).length;
     run = alone ? run + 1 : 0;
     return run === 3 ? [scene.id] : [];
   });

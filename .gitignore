@@ -20,6 +20,11 @@ documentary-data-*/
 .env
 .env.*
 secrets.json
+client_secret*.json
+*oauth*token*.json
+token.json
+tokens.json
+*.ytvault*
 
 # Personal tool files and editor state
 *.skill

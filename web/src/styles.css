@@ -42,6 +42,16 @@ main { display: flex; flex-direction: column; gap: 24px; padding: 32px 40px; max
 .page-header p, .muted { color: var(--muted); }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.channel-list { overflow-x: auto; flex-shrink: 0; }
+.channel-list summary { padding: 14px 16px; cursor: pointer; font-weight: 600; }
+.channel-list table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.channel-list th, .channel-list td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--line); }
+.channel-list th { color: var(--muted); font-size: 13px; }
+.channel-list td:first-child { min-width: 230px; }
+.channel-sources { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.channel-sources td:first-child { min-width: 0; overflow-wrap: anywhere; }
+.channel-plot { width: 100%; display: block; }
+.channel-plot rect:hover { fill: var(--attention); }
 .panel > h2 { padding: 16px; font-size: 15px; font-weight: 600; }
 .empty { padding: 24px 16px; color: var(--muted); }
 .empty h2 { margin-bottom: 8px; color: var(--ink); font-size: 15px; }
@@ -54,7 +64,7 @@ textarea:disabled { background: var(--workspace); border-color: var(--line); }
 button { height: 44px; padding: 0 16px; border: 1px solid #c3c8cf; border-radius: 4px; background: var(--panel); color: var(--ink); font: 500 14px Inter, sans-serif; cursor: pointer; }
 button.primary { background: var(--action); border-color: var(--action); color: #fff; font-weight: 600; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-.pending { padding: 10px 12px; border: 1px dashed #8a6a00; border-radius: 4px; background: #fff8e2; color: #4a3900; font-size: 13px; }
+label.button { display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border: 1px solid #c3c8cf; border-radius: 4px; background: var(--panel); color: var(--ink); font: 500 14px Inter, sans-serif; cursor: pointer; }.pending { padding: 10px 12px; border: 1px dashed #8a6a00; border-radius: 4px; background: #fff8e2; color: #4a3900; font-size: 13px; }
 .banner { padding: 12px 16px; border: 1px solid var(--danger); border-radius: var(--radius); background: #fcefec; }
 
 .projects { margin: 0; padding: 0; list-style: none; }
@@ -212,3 +222,4 @@ progress.stuck { accent-color: #c0392b; }
 div.scene-progress { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
 div.scene-progress progress { flex: 1; max-width: 420px; height: 14px; }
 .tile progress { width: 100%; height: 6px; margin-top: 4px; }
+.found { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; } .found input, .found select { width: 100%; }

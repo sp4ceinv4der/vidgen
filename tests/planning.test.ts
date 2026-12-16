@@ -220,3 +220,16 @@ test("footage accepts an animation on top, and its cue must point at a narration
   assert.throws(() => visualSchema.parse({ template: "clip", source, overlay: { template: "kinetic", lines: [{ text: "x" }] } }));
   assert.throws(() => visualSchema.parse({ template: "clip", source, overlay: { template: "callout", title: "x".repeat(60) } }));
 });
+
+test("unit grids require consistent counts and new graphics only show supported figures", () => {
+  const grid = { heading: "Centers", total: 22, selected: 17, label: "Reporting", caption: "One per center", source: "Example" };
+  const check = (template: string, data: object, material: string) =>
+    checkVisual({ template, json: JSON.stringify(data) }, 2, material);
+  assert.ok("visual" in check("units", grid, "17 of 22 centers"));
+  assert.ok("problem" in check("units", grid, "22 centers"));
+  assert.ok("problem" in check("units", { ...grid, selected: 23 }, "23 of 22"));
+  const rows = [{ label: "Monday", detail: "3 departures" }, { label: "Tuesday", detail: "4 departures" }];
+  assert.ok("problem" in check("ledger", { heading: "Flights", rows, look: "board", source: "Example" }, "3 flights"));
+  const pipe = { mode: "branch", heading: "Flow", left: "A", right: "B", before: "1 pipe", after: "3 pipes", source: "Illustration" };
+  assert.ok("problem" in check("conduit", pipe, "1 pipe"));
+});

@@ -59,6 +59,36 @@ export function saveEdit(llm: LlmDeps, projectId: string, input: unknown): numbe
   );
 }
 
+/** The script as plain text: "# title", then each chapter as "## title" followed by its paragraphs. */
+export function scriptToText(llm: LlmDeps, projectId: string, version?: number): { text: string; version: number; title: string } {
+  const found = versionsOf(llm.db, projectId).find((v) => version === undefined || v.version === version);
+  if (!found) throw new Error("There is no such script version");
+  const body = chaptersOf({ llm }, found.id).map((c) => `## ${c.title}\n\n${c.paragraphs.map((p) => p.text).join("\n\n")}`);
+  return { text: `# ${found.title}\n\n${body.join("\n\n")}\n`, version: found.version, title: found.title };
+}
+
+/**
+ * Reads the text format back into an edit of the latest version. Chapters are matched by order,
+ * so their number must not change; a paragraph keeps the sources of the one at its place.
+ */
+export function saveText(llm: LlmDeps, projectId: string, version: number, text: string): number {
+  const latest = versionsOf(llm.db, projectId)[0];
+  if (!latest) throw new Error("There is no script to replace");
+  const previous = chaptersOf({ llm }, latest.id);
+  const parts = text.replace(/\r\n?/g, "\n").split(/^## +/m);
+  const heading = /^# +(.+)$/m.exec(parts[0]!)?.[1]?.trim();
+  if (!heading) throw new Error('The file must begin with a title line: "# Title"');
+  const chapters = parts.slice(1).map((part, from) => {
+    const [title = "", ...rest] = part.split("\n");
+    const paragraphs = rest.join("\n").split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+    return { from, title: title.trim(), paragraphs: paragraphs.map((p, i) => ({ text: p, facts: ((previous[from]?.paragraphs[i]?.facts ?? []) as string[]) })) };
+  });
+  if (chapters.length !== previous.length) {
+    throw new Error(`The script has ${previous.length} chapters but the file has ${chapters.length}. Keep every "## Chapter title" line.`);
+  }
+  return saveEdit(llm, projectId, { version, title: heading, chapters });
+}
+
 type NewChapter = Pick<typeof scriptChapters.$inferInsert, "title" | "paragraphs" | "facts" | "notes" | "wordCount">;
 
 /** A new draft after the version it was made from, which must still be the latest. */

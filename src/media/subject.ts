@@ -172,7 +172,117 @@ export async function findSubject(
   const outline = main && main.size >= total * 0.003
     ? smooth(simplify(boundary(label, main!.id, GRID.w, GRID.h), 0.9)).map(([x, y]): [number, number] => [(x + 0.5) / GRID.w, (y + 0.5) / GRID.h])
     : [];
-  return { outline: outline.length >= 8 ? outline.slice(0, 300) : [], mask: first, single: single && outline.length >= 8 };
+  const edge = outline.length >= 8 && drawable(outline) ? evenly(outline, 300) : [];
+  return { outline: edge, mask: first, single: single && edge.length >= 8 };
+}
+
+/**
+ * Finds the subject of a photograph: its edge and bounding box as shares of the picture. The
+ * picture is squeezed to the segmenter's frame, which keeps every point in picture units.
+ * Undefined when nothing solid of a sensible size is found.
+ */
+export async function findPhotoSubject(
+  segment: Segmenter,
+  file: string,
+  signal?: AbortSignal,
+): Promise<{ outline: [number, number][]; box: [number, number, number, number] } | undefined> {
+  const frame = await sharp(file).rotate().resize(960, 540, { fit: "fill" }).png().toBuffer();
+  signal?.throwIfAborted();
+  const { mask, width, height } = await segment(frame);
+  const small = await sharp(Buffer.from(mask), { raw: { width, height, channels: 1 } })
+    .resize(GRID.w, GRID.h, { fit: "fill" })
+    .toColourspace("b-w")
+    .raw()
+    .toBuffer();
+  // Thin necks and stray strands are opened away, so the edge follows one solid shape.
+  const binary = open(Uint8Array.from(small, (v) => (v > 128 ? 1 : 0)), GRID.w, GRID.h);
+  const { label, sizes } = pieces(binary, GRID.w, GRID.h);
+  const total = GRID.w * GRID.h;
+  const main = sizes.map((size, i) => ({ size, id: i + 1 })).sort((a, b) => b.size - a.size)[0];
+  if (process.env.DEBUG_OUTLINE) console.log("main share", main && (main.size / total).toFixed(3));
+  if (!main || main.size < total * 0.02 || main.size > total * 0.8) return undefined;
+  const outline = smooth(simplify(boundary(label, main.id, GRID.w, GRID.h), 0.9)).map(([x, y]): [number, number] => [(x + 0.5) / GRID.w, (y + 0.5) / GRID.h]);
+  if (outline.length < 8 || !drawable(outline)) return undefined;
+  const xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
+  return { outline: evenly(outline, 300), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+}
+
+/** At most `max` points spread over the whole closed loop (cutting it short would leave a stray closing line). */
+function evenly(points: [number, number][], max: number): [number, number][] {
+  if (points.length <= max) return points;
+  return Array.from({ length: max }, (_, i) => points[Math.floor((i * points.length) / max)]!);
+}
+
+/** Erodes then dilates a mask by one pixel. */
+function open(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const pass = (input: Uint8Array, grow: boolean) => {
+    const out = new Uint8Array(input.length);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let any = 0, all = 1;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const v = input[(y + dy) * w + (x + dx)] ?? 0;
+            const inside = x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h;
+            if (inside && v) any = 1;
+            else all = 0;
+          }
+        }
+        out[y * w + x] = grow ? any : all;
+      }
+    }
+    return out;
+  };
+  return pass(pass(mask, false), true);
+}
+
+/**
+ * Whether an edge is worth drawing: one solid shape that does not run along the picture's border,
+ * does not cross itself and is not a tangle. Anything else is drawn as a loose loop or not at all.
+ */
+export function drawable(outline: [number, number][]): boolean {
+  const n = outline.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = outline[i]!, [bx, by] = outline[(i + 1) % n]!;
+    area += ax * by - bx * ay;
+  }
+  area = Math.abs(area) / 2;
+  const hull = convexHull(outline);
+  let hullArea = 0;
+  for (let i = 0; i < hull.length; i++) {
+    const [ax, ay] = hull[i]!, [bx, by] = hull[(i + 1) % hull.length]!;
+    hullArea += ax * by - bx * ay;
+  }
+  hullArea = Math.abs(hullArea) / 2;
+  if (process.env.DEBUG_OUTLINE) console.log("solidity", (area / hullArea).toFixed(2), "edge", outline.filter(([x, y]) => x < 0.015 || x > 0.985 || y < 0.015 || y > 0.985).length / n);
+  if (hullArea === 0 || area / hullArea < 0.38) return false;
+  const edge = outline.filter(([x, y]) => x < 0.015 || x > 0.985 || y < 0.015 || y > 0.985).length;
+  if (edge / n > 0.12) return false;
+  const orient = (a: number[], b: number[], c: number[]) => Math.sign((b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!));
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const [a, b, c, d] = [outline[i]!, outline[(i + 1) % n]!, outline[j]!, outline[(j + 1) % n]!];
+      if (orient(a, b, c) !== orient(a, b, d) && orient(c, d, a) !== orient(c, d, b)) return false;
+    }
+  }
+  return true;
+}
+
+function convexHull(points: [number, number][]): [number, number][] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0]! - o[0]!) * (b[1]! - o[1]!) - (a[1]! - o[1]!) * (b[0]! - o[0]!);
+  const build = (list: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...build(sorted), ...build([...sorted].reverse())];
 }
 
 /** Rectangles, as shares of the frame, that each overlay occupies in each corner. */

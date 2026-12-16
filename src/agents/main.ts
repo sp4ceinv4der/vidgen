@@ -1,0 +1,35 @@
+// `npm run agents`: the orchestrator process. Separate from the studio so a crash in one never stops the other.
+// Uses the same database and job queue; claims only "agent.task" jobs.
+import { openDatabase } from "../db/client.ts";
+import { JobQueue } from "../jobs/queue.ts";
+import { resolveDataDir } from "../paths.ts";
+import { ClaudeCliAdapter } from "./adapters/claude-cli.ts";
+import type { AgentAdapter } from "./adapters/types.ts";
+import { getAgentsConfig } from "./config.ts";
+import { Orchestrator } from "./orchestrator.ts";
+import type { AgentId } from "./protocol.ts";
+import { approvedRepo } from "./worktree.ts";
+
+const dataDir = resolveDataDir();
+const db = openDatabase(dataDir);
+const config = getAgentsConfig(db);
+const repoRoot = approvedRepo(config);
+
+// Add an adapter here when it exists. Only the ones listed are ever considered by the router.
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { "claude-cli": new ClaudeCliAdapter() };
+
+const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
+for (const [id, adapter] of Object.entries(adapters)) {
+  const a = await adapter.available();
+  log(`${id}: ${a.ok ? "ready" : "NOT available"} (${a.detail})`);
+}
+log(`Repository: ${repoRoot}`);
+log(`Workers: ${config.maxConcurrency} (change in settings), paid fallback: off${config.emergencyStop ? ", EMERGENCY STOP IS ON" : ""}`);
+
+const stop = new AbortController();
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { log("Stopping; running tasks resume on the next start."); stop.abort(); });
+
+const orchestrator = new Orchestrator({ db, dataDir, repoRoot, adapters, queue: new JobQueue(db), log });
+await orchestrator.refreshAvailability();
+await orchestrator.run(stop.signal);
+db.$client.close();

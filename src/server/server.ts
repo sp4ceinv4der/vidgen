@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { eq, inArray } from "drizzle-orm";
 import { aiCalls, assets, generations, jobs, media, projects } from "../db/schema.ts";
 import { projectRelativePath, ROOT_DIR, toAbsolute } from "../paths.ts";
@@ -13,6 +13,9 @@ import { scriptRoutes } from "./script-routes.ts";
 import type { ScriptDeps } from "../scriptwriting/engine.ts";
 import type { PlanningDeps } from "../planning/engine.ts";
 import { studioRoutes } from "./studio-routes.ts";
+import { overview } from "../youtube/insights.ts";
+import { allCounters, channelCounters, COUNTER_NOTE, liveState, requestRefresh, setLiveSettings } from "../youtube/live.ts";
+import { aiRoutes } from "./ai-routes.ts";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const KEEP_ALIVE_MS = 15_000;
@@ -54,6 +57,7 @@ export function buildServer(options: {
   scriptRoutes(server, dataDir, scripts);
   if (options.planning) {
     studioRoutes(server, options.planning);
+    aiRoutes(server, { db, dataDir, root: ROOT_DIR, planning: options.planning });
     // Only these two folders are served: never the database or saved keys.
     for (const [index, folder] of ["projects", "library"].entries()) {
       const root = path.join(dataDir, folder);
@@ -63,6 +67,28 @@ export function buildServer(options: {
   }
 
   server.get(`${API}/projects`, async () => projectSummaries(db));
+  server.get(`${API}/youtube`, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { age } = request.query as { age?: string };
+    return overview(db, Number(age ?? 7));
+  });
+
+  // Current counters. The studio holds no Google credentials: it reads saved counters and leaves a refresh
+  // request that the terminal's `youtube live` process answers. Nothing here contacts Google.
+  const liveView = () => ({ state: liveState(db), channel: channelCounters(db), videos: allCounters(db), note: COUNTER_NOTE });
+  server.get(`${API}/youtube/live`, async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return liveView();
+  });
+  server.post(`${API}/youtube/live/refresh`, async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    requestRefresh(db);
+    return liveView();
+  });
+  server.put(`${API}/youtube/live/settings`, async (request) => {
+    setLiveSettings(db, z.object({ intervalMinutes: z.number().int() }).parse(request.body));
+    return liveView();
+  });
 
   // Removes a documentary and its files. Animations in the shared library and library footage stay.
   // Model calls are kept for the spending record, detached from the project. Paid clips are deleted
