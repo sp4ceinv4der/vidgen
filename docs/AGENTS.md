@@ -148,3 +148,44 @@ status and a short task ID. Delivery is best effort and a failed notification
 does not affect the task. The delivery record is claimed before invoking macOS.
 If the process stops mid-delivery, the event stays marked `attempted` and is
 never resent. With notifications disabled, the sweep records `disabled`.
+
+## Dependent dispatch and Codex routing
+
+Dispatch records the request before waiting for prerequisites. Once the owner
+has granted any required dispatch approval, the orchestrator reconciles durable
+completion records as tasks finish and on startup. A failed or cancelled
+prerequisite blocks the dependent. Repeated dispatch and reconciliation share
+the same queue idempotency key. The emergency stop pauses reconciliation.
+
+Use `npm run cli -- agents create --title ... --goal ... --depends-on <id> --dispatch`
+with one `--depends-on` per prerequisite. For a dependency on another task's
+implementation, verify the exact implementation commit with `agents verify`,
+grant its merge approval in the studio, and merge it yourself. Then run
+`npm run cli -- agents baseline <dependent-id> <full-baseline-sha>` from the local
+checkout. This records the owner's explicit baseline selection after checking
+local ancestry, exact prerequisite verification and merge approval. The SHA
+must contain the verified commits and already be in the local checkout's
+history. Squash and rebase integrations that discard those commit IDs cannot
+satisfy this ancestry check. Review of its own implementation and revision
+rounds use their existing isolated branch workflow.
+
+Configure a kind or kind/complexity pair with
+`agents prefer implement codex-cli --complexity high --effort medium`.
+`--model <id>` pins the first candidate. The task's `--agent`, `--model` and
+`--effort` take precedence over routing defaults. Codex uses its own model
+default when a model is omitted. For an explicit pin, the worker checks the
+model and effort pair against `codex debug models --bundled` before exec.
+An unavailable catalog rejects a pin. This uses the installed CLI without
+refreshing the catalog. Usage labels an undisclosed default model as
+`(tool default)`.
+
+Codex defaults to low effort. The owner can raise the ceiling with
+`agents effort-cap medium` and opt particular routes or tasks into higher
+effort within that ceiling. Failures never raise effort or trigger a Claude
+fallback. Per-token execution still requires a task-specific owner approval.
+
+MCP `create_task` accepts an effort override. `dispatch_task` can return
+`waiting` or `blocked`. `list_agents` exposes routing and the effort ceiling,
+`get_task_status` shows blocking reasons, the confirmed SHA and resolved
+effort, and usage reports group by model and effort. Only the local owner CLI
+can confirm a merged baseline.

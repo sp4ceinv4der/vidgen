@@ -11,7 +11,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentApprovals, agentArtifacts, agentSessions, agentTasks, jobs, settings } from "../db/schema.ts";
+import { agentApprovals, agentArtifacts, agentMessages, agentSessions, agentTasks, jobs, settings } from "../db/schema.ts";
 import { NonRetryableError, Worker, type JobContext, type JobResult } from "../jobs/worker.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import { AdapterError, type AgentAdapter } from "./adapters/types.ts";
@@ -22,7 +22,7 @@ import type { AgentId, ArtifactRef, TaskResult, TaskSpec } from "./protocol.ts";
 import { isTerminal } from "./protocol.ts";
 import { route } from "./router.ts";
 import {
-  addMessage, createTask, finishTask, getTask, isApproved, readiness, recordUsage, reconcileCompletions, requestApproval, transition, updateTask, type AgentTask, type Requester,
+  addMessage, codeDependencies, createTask, finishTask, getTask, isApproved, readiness, recordUsage, reconcileCompletions, requestApproval, transition, updateTask, type AgentTask, type Requester,
 } from "./store.ts";
 import { PROTECTED } from "./protect.ts";
 import { AGENT_JOB, cancel, CRASH_ALLOWANCE, dispatch, revise } from "./requests.ts";
@@ -60,11 +60,13 @@ export class Orchestrator {
   // ---- Requests from the owner, the CLI, the studio or MCP (all go through the same checks) ----
 
   /** Queues a created task. Remote (ChatGPT) coding requests wait for the owner's approval first. */
-  dispatchTask(taskId: string): { queued: boolean; approvalId?: string } {
+  dispatchTask(taskId: string): { queued: boolean; approvalId?: string; reason?: string } {
     // Local callers dispatch as the task's own requester; an approved remote task is queued by the sweep.
     const result = dispatch(this.db, this.o.queue, taskId, getTask(this.db, taskId)?.requestedBy ?? "ui");
     if (result.state === "already") throw new Error(`Only a created task can be dispatched (this one is ${result.status}).`);
-    return result.state === "queued" ? { queued: true } : { queued: false, approvalId: result.approvalId };
+    if (result.state === "queued") return { queued: true };
+    if (result.state === "approval_required") return { queued: false, approvalId: result.approvalId };
+    return { queued: false, reason: result.reason };
   }
 
   cancelTask(taskId: string): boolean {
@@ -79,11 +81,6 @@ export class Orchestrator {
 
   /** Dispatches tasks the owner has approved and repairs tasks whose job ended without the task finishing. */
   sweep(): void {
-    const granted = this.db.select({ taskId: agentApprovals.taskId }).from(agentApprovals).innerJoin(agentTasks, eq(agentTasks.id, agentApprovals.taskId))
-      .where(and(eq(agentApprovals.action, "dispatch"), eq(agentApprovals.status, "granted"), eq(agentTasks.status, "created"))).all();
-    for (const { taskId } of granted) {
-      try { this.dispatchTask(taskId); } catch (error) { this.o.log(`dispatch ${taskId.slice(0, 8)}: ${(error as Error).message}`); }
-    }
     const orphaned = this.db.select({ task: agentTasks, job: jobs }).from(agentTasks).innerJoin(jobs, eq(jobs.id, agentTasks.jobId))
       .where(and(inArray(agentTasks.status, ["queued", "running"]), inArray(jobs.status, ["failed", "cancelled", "succeeded"]))).all();
     for (const { task, job } of orphaned) {
@@ -92,8 +89,23 @@ export class Orchestrator {
         addMessage(this.db, task.id, "router", to, job.lastError ?? `Job ${job.status}`);
       }
     }
-    reconcileCompletions(this.db);
+    this.reconcileDispatch();
     this.writeHeartbeat();
+  }
+
+  private reconcileDispatch(): void {
+    reconcileCompletions(this.db);
+    if (getAgentsConfig(this.db).emergencyStop) return;
+    const requested = this.db.select({ id: agentTasks.id }).from(agentTasks)
+      .where(and(eq(agentTasks.status, "created"), sql`(
+        exists (select 1 from ${agentApprovals} where ${agentApprovals.taskId} = ${agentTasks.id}
+          and ${agentApprovals.action} = 'dispatch' and ${agentApprovals.status} = 'granted')
+        or exists (select 1 from ${agentMessages} where ${agentMessages.taskId} = ${agentTasks.id}
+          and ${agentMessages.type} = 'dispatch_requested')
+      )`)).orderBy(agentTasks.createdAt, agentTasks.id).all();
+    for (const { id } of requested) {
+      try { this.dispatchTask(id); } catch (error) { this.o.log(`dispatch ${id.slice(0, 8)}: ${(error as Error).message}`); }
+    }
   }
 
   private writeHeartbeat(): void {
@@ -178,6 +190,7 @@ export class Orchestrator {
       return await this.handleTask(ctx);
     } finally {
       this.active--;
+      try { this.reconcileDispatch(); } catch (error) { this.o.log(`reconcile dispatch: ${(error as Error).message}`); }
     }
   }
 
@@ -195,7 +208,7 @@ export class Orchestrator {
       addMessage(this.db, taskId, "router", "failed", "A dependency failed or was cancelled.");
       return { status: "done" };
     }
-    if (ready === "waiting") return { status: "wait", delayMs: 3_000 };
+    if (ready === "waiting" || (codeDependencies(this.db, task).length && !(task.spec as TaskSpec).mergedBase)) return { status: "wait", delayMs: 3_000 };
 
     if (task.status === "running" && task.billing === "per_token") {
       // The earlier call may have been billed; it is never repeated automatically.
@@ -204,10 +217,12 @@ export class Orchestrator {
     }
 
     const adapters = await this.checkAvailability();
+    if (getAgentsConfig(this.db).emergencyStop) return { status: "wait", delayMs: 2_000 };
+    if (ctx.signal.aborted || isTerminal(getTask(this.db, taskId)!.status)) return { status: "cancelled" };
     const reviewed = task.reviewOf ? getTask(this.db, task.reviewOf) : undefined;
     const decision = route({
       config, available: adapters, paidApproved: isApproved(this.db, taskId, "paid_fallback"),
-      task: { kind: task.kind, complexity: task.complexity, agent: task.agent, model: task.model },
+      task: { kind: task.kind, complexity: task.complexity, agent: task.agent, model: task.model, effort: task.effort ?? (task.spec as TaskSpec).effort },
       author: reviewed ? { agent: reviewed.agent, model: reviewed.model } : undefined,
     });
     if (!decision.ok) {
@@ -221,12 +236,12 @@ export class Orchestrator {
     const adapter = this.o.adapters[candidate.agent]!;
 
     if (task.status === "queued") {
-      const moved = transition(this.db, taskId, "queued", "running", { agent: candidate.agent, model: candidate.model, billing: candidate.billing });
+      const moved = transition(this.db, taskId, "queued", "running", { agent: candidate.agent, model: candidate.model, effort: candidate.effort, billing: candidate.billing });
       if (!moved) return { status: "done" };
       this.o.log(`${task.kind} "${task.title}" -> ${candidate.agent}${candidate.model ? ` (${candidate.model})` : ""}`);
       addMessage(this.db, taskId, "router", "routed", `${candidate.agent}${candidate.model ? ` (${candidate.model})` : ""}, ${candidate.billing}${decision.note ? `. ${decision.note}` : ""}`);
     } else {
-      updateTask(this.db, taskId, { agent: candidate.agent, model: candidate.model, billing: candidate.billing });
+      updateTask(this.db, taskId, { agent: candidate.agent, model: candidate.model, effort: candidate.effort, billing: candidate.billing });
     }
     task = getTask(this.db, taskId)!;
     const spec = task.spec as TaskSpec;
@@ -237,7 +252,7 @@ export class Orchestrator {
     let baseCommit = task.baseCommit ?? "";
     try {
       if (!worktree || !existsSync(worktree)) {
-        const baseRef = spec.baseRef ?? (reviewed?.branch || undefined);
+        const baseRef = spec.mergedBase ?? spec.baseRef ?? (reviewed?.branch || undefined);
         const made = await createWorktree({ repoRoot: this.o.repoRoot, dataDir: this.o.dataDir, taskId, baseRef, detach: !coding });
         worktree = made.absolutePath;
         baseCommit = made.baseCommit;
@@ -252,6 +267,7 @@ export class Orchestrator {
     const session = task.sessionId ? this.db.select().from(agentSessions).where(eq(agentSessions.id, task.sessionId)).get() : undefined;
 
     const abort = new AbortController();
+    if (ctx.signal.aborted || getTask(this.db, taskId)?.status === "cancelled" || getAgentsConfig(this.db).emergencyStop) abort.abort();
     const watcher = setInterval(() => {
       const now = getTask(this.db, taskId);
       if (now?.status === "cancelled" || getAgentsConfig(this.db).emergencyStop || ctx.signal.aborted) abort.abort();
@@ -259,11 +275,11 @@ export class Orchestrator {
 
     try {
       const outcome = await adapter.run({
-        taskId, kind: task.kind, spec, cwd: worktree, model: candidate.model || undefined, options: config.agents[candidate.agent]?.options,
+        taskId, kind: task.kind, spec, cwd: worktree, model: candidate.model || undefined, options: { ...config.agents[candidate.agent]?.options, ...(candidate.effort && { reasoningEffort: candidate.effort }) },
         resumeSessionId: session && session.agent === candidate.agent ? session.externalId ?? undefined : undefined,
         attachment, timeoutMs: spec.limits.timeoutSec * 1_000, maxTurns: spec.limits.maxTurns, signal: abort.signal,
       });
-      recordUsage(this.db, taskId, candidate.agent, outcome.model, outcome.billing, outcome.usage);
+      recordUsage(this.db, taskId, candidate.agent, outcome.model, outcome.billing, outcome.usage, undefined, candidate.effort);
       if (outcome.externalSessionId) {
         const id = randomUUID();
         this.db.insert(agentSessions).values({ id, agent: candidate.agent, externalId: outcome.externalSessionId, model: outcome.model, cwd: worktree, turns: outcome.turns, createdAt: Date.now(), lastUsedAt: Date.now() }).run();
@@ -298,7 +314,7 @@ export class Orchestrator {
       return { status: "done" };
     } catch (error) {
       if (!(error instanceof AdapterError)) throw error;
-      if (error.usage) recordUsage(this.db, taskId, candidate.agent, candidate.model || "unknown", candidate.billing, error.usage);
+      if (error.usage) recordUsage(this.db, taskId, candidate.agent, candidate.model || "(tool default)", candidate.billing, error.usage, undefined, candidate.effort);
       const current = getTask(this.db, taskId);
       if (error.kind === "cancelled") {
         if (current && !isTerminal(current.status)) {

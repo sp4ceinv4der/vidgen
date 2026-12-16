@@ -30,6 +30,15 @@ async function git(cwd: string, args: string[], input?: string) {
   }
 }
 
+export async function containsCommit(repoRoot: string, ancestor: string, descendant: string): Promise<boolean> {
+  try {
+    await git(repoRoot, ["--no-replace-objects", "merge-base", "--is-ancestor", ancestor, descendant]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface Worktree {
   /** Data-directory-relative, "/" separators: what the database stores. */
   relativePath: string;

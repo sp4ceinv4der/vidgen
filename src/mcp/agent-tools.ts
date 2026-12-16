@@ -13,7 +13,7 @@ import { readArtifact } from "../agents/artifacts.ts";
 import { getAgentsConfig } from "../agents/config.ts";
 import { PROTECTED } from "../agents/protect.ts";
 import {
-  AGENT_IDS, agentId, complexity, EXECUTION_PROFILES, executionProfile, repoPath, TASK_KINDS, TASK_STATUSES, taskKind, type TaskResult, type TaskSpec, type TaskStatus,
+  AGENT_IDS, agentId, complexity, EXECUTION_PROFILES, executionProfile, reasoningEffort, repoPath, TASK_KINDS, TASK_STATUSES, taskKind, type TaskResult, type TaskSpec, type TaskStatus,
 } from "../agents/protocol.ts";
 import { cancel, dispatch, revise } from "../agents/requests.ts";
 import { blockedReason, openApprovals, orchestratorState, START_AGENTS } from "../agents/status.ts";
@@ -46,7 +46,7 @@ function need(ctx: ToolContext, id: string): AgentTask {
 }
 
 const compact = (ctx: ToolContext, task: AgentTask, state = orchestratorState(ctx.db)) => ({
-  id: task.id, title: short(task.title, 80), kind: task.kind, status: task.status, agent: task.agent, model: task.model || null,
+  id: task.id, title: short(task.title, 80), kind: task.kind, status: task.status, agent: task.agent, model: task.model || null, effort: task.effort ?? (task.spec as TaskSpec).effort ?? null,
   iteration: task.iteration, blocked: blockedReason(ctx.db, task, state),
 });
 
@@ -91,7 +91,8 @@ export const AGENT_TOOLS: Tool[] = [
           const seen = state.adapters[id];
           return { id, enabled: a?.enabled ?? false, model: a?.model || "(tool default)", billing: a?.billing ?? null, available: seen ? seen.available : null, availability: seen?.detail ?? "not reported (the orchestrator has no adapter for it)", running: running.get(id) ?? 0 };
         }),
-        routing: config.routing.map((r) => ({ kind: r.kind, complexity: r.complexity ?? "any", prefer: r.prefer.map((p) => p.agent + (p.model ? `:${p.model}` : "")) })),
+        maxCodexEffort: config.maxCodexEffort ?? "low",
+        routing: config.routing.map((r) => ({ kind: r.kind, complexity: r.complexity ?? "any", prefer: r.prefer })),
         profiles: { read_only: "read files and inspect git; for research, review, summarize", edit: "also edit files (implement only)", edit_and_test: "also run typecheck and the test suite (implement only; default for implement)" },
         note: "Per-token agents are never used without the owner's approval for the task. There is no automatic fallback from a subscription agent to a paid one.",
       };
@@ -129,7 +130,7 @@ export const AGENT_TOOLS: Tool[] = [
       files: z.array(repoPath).max(40).default([]).describe("Repository-relative starting points."),
       notes: z.string().max(1500).default(""), complexity: complexity.default("medium"),
       dependsOn: z.array(taskArg).max(20).default([]), reviewOf: taskArg.optional().describe("For kind=review: the implementation task being judged."),
-      agent: agentId.optional().describe("Provider to use; must be enabled. Leave out to let routing choose."), model: z.string().min(1).max(80).optional(),
+      agent: agentId.optional().describe("Provider to use; must be enabled. Leave out to let routing choose."), model: z.string().min(1).max(80).optional(), effort: reasoningEffort.optional(),
       profile: executionProfile.optional().describe("read_only | edit | edit_and_test. Implement defaults to edit_and_test; all other kinds are read_only."),
       maxTurns: z.number().int().min(1).max(100).optional(), timeoutSec: z.number().int().min(30).max(7200).optional(),
       idempotencyKey: z.string().min(1).max(80).optional().describe("Your own key; the same key always returns the same task."),
@@ -145,6 +146,8 @@ export const AGENT_TOOLS: Tool[] = [
         const same = recent.find((t) => {
           const s = t.spec as TaskSpec;
           return t.title === a.title && t.kind === a.kind && s.goal === a.goal && JSON.stringify(s.files) === JSON.stringify(a.files) && JSON.stringify(s.acceptance) === JSON.stringify(a.acceptance)
+            && t.complexity === a.complexity && (s.effort ?? null) === (a.effort ?? null)
+            && (t.status === "created" ? t.agent === (a.agent ?? null) && t.model === (a.model ?? null) : !a.agent && !a.model)
             && t.reviewOf === (a.reviewOf ?? null) && JSON.stringify(dependenciesOf(ctx.db, t.id).map((d) => d.id).sort()) === JSON.stringify([...a.dependsOn].sort());
         });
         if (same || (a.idempotencyKey && ctx.db.select().from(agentTasks).where(eq(agentTasks.idempotencyKey, `chatgpt:${a.idempotencyKey}`)).get())) {
@@ -158,7 +161,7 @@ export const AGENT_TOOLS: Tool[] = [
         if (hour >= config.remoteLimits.perHour) throw new ToolInputError(`Hourly limit of ${config.remoteLimits.perHour} assistant-created tasks reached.`);
 
         const task = createTask(ctx.db, {
-          title: a.title, kind: a.kind, complexity: a.complexity, dependsOn: a.dependsOn, reviewOf: a.reviewOf, agent: a.agent, model: a.model,
+          title: a.title, kind: a.kind, complexity: a.complexity, dependsOn: a.dependsOn, reviewOf: a.reviewOf, agent: a.agent, model: a.model, effort: a.effort,
           idempotencyKey: a.idempotencyKey ? `chatgpt:${a.idempotencyKey}` : undefined,
           spec: { goal: a.goal, acceptance: a.acceptance, files: a.files, notes: a.notes, profile: a.profile,
             limits: { ...(a.maxTurns && { maxTurns: a.maxTurns }), ...(a.timeoutSec && { timeoutSec: a.timeoutSec }) } },
@@ -202,7 +205,7 @@ export const AGENT_TOOLS: Tool[] = [
         const task = getTask(ctx.db, id)!;
         const message = result.state === "queued" ? "Queued. Poll get_task_status." : result.state === "approval_required"
           ? "Held for the owner's approval in the studio (AI Workspace). It will start automatically once approved. You cannot grant it."
-          : `Not started again: the task is already ${result.status}.`;
+          : result.state === "already" ? `Task is already ${result.status}.` : result.reason;
         return { task: compact(ctx, task), result: result.state === "already" ? "already_dispatched" : result.state, ...(result.state === "approval_required" && { approvalId: result.approvalId }), message };
       });
     },
@@ -220,13 +223,13 @@ export const AGENT_TOOLS: Tool[] = [
         const log = ctx.db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(messages).all().reverse();
         return {
           ...compact(ctx, task), goal: short(spec.goal, 300), profile: spec.profile ?? (task.kind === "implement" ? "edit_and_test" : "read_only"),
-          completion: taskCompletion(ctx.db, id), outcome: result?.outcome ?? null, commit: result?.commit ?? null, verification: result?.verification ?? null,
+          completion: taskCompletion(ctx.db, id), mergedBase: (task.spec as TaskSpec).mergedBase ?? null, outcome: result?.outcome ?? null, commit: result?.commit ?? null, verification: result?.verification ?? null,
           billing: task.billing, branch: task.branch, requestedBy: task.requestedBy, reviewOf: task.reviewOf, parent: task.parentId,
           createdAt: new Date(task.createdAt).toISOString(), startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : null, finishedAt: task.finishedAt ? new Date(task.finishedAt).toISOString() : null,
           error: task.error ? redact(short(task.error, 300)) : null,
           dependsOn: dependenciesOf(ctx.db, id).map((d) => ({ id: d.id, status: d.status })),
           approvals: openApprovals(ctx.db, [id]).map((a) => ({ id: a.id, action: a.action, detail: short(a.detail, 120) })),
-          usage: usage.map((u) => ({ agent: u.agent, billing: u.billing, provenance: u.provenance, costBasis: u.costBasis, inputTokens: u.input, outputTokens: u.output, cacheReadTokens: u.cacheRead })),
+          usage: usage.map((u) => ({ agent: u.agent, model: u.model, effort: u.effort, billing: u.billing, provenance: u.provenance, costBasis: u.costBasis, inputTokens: u.input, outputTokens: u.output, cacheReadTokens: u.cacheRead })),
           log: log.map((m) => `${m.actor}: ${m.type} ${short(redact(m.body), 140)}`),
           next: task.status === "succeeded" || task.status === "failed" ? "get_task_result" : null,
         };
@@ -247,7 +250,7 @@ export const AGENT_TOOLS: Tool[] = [
         const f = page(findings);
         const files = page(result.filesChanged);
         return {
-          id, status: task.status, available: true, completion: taskCompletion(ctx.db, id), outcome: result.outcome, summary: redact(result.summary), tests: result.tests ?? null,
+          id, status: task.status, available: true, completion: taskCompletion(ctx.db, id), mergedBase: (task.spec as TaskSpec).mergedBase ?? null, outcome: result.outcome, summary: redact(result.summary), tests: result.tests ?? null,
           commit: result.commit ?? null, verification: result.verification ?? null,
           review: result.review ? { verdict: result.review.verdict, findings: f.items.map((x) => ({ ...x, text: redact(x.text) })), findingsTotal: f.total, findingsNextOffset: f.nextOffset } : null,
           filesChanged: files.items, filesTotal: files.total, filesNextOffset: files.nextOffset,
@@ -294,7 +297,7 @@ export const AGENT_TOOLS: Tool[] = [
         const today = ctx.db.select({ micros: sql<number>`coalesce(sum(${agentUsage.costMicros}), 0)` }).from(agentUsage).where(and(eq(agentUsage.costBasis, "billed"), gte(agentUsage.createdAt, startOfDay))).get()?.micros ?? 0;
         return {
           window: task ? `task ${task}` : `last ${days} days`,
-          groups: report.groups.map((g) => ({ agent: g.agent, billing: g.billing, provenance: g.provenance, costBasis: g.costBasis, calls: g.calls, inputTokens: g.input, outputTokens: g.output, cacheReadTokens: g.cacheRead, costUsd: g.costMicros ? Math.round(g.costMicros / 100) / 10_000 : null })),
+          groups: report.groups.map((g) => ({ agent: g.agent, model: g.model, effort: g.effort, billing: g.billing, provenance: g.provenance, costBasis: g.costBasis, calls: g.calls, inputTokens: g.input, outputTokens: g.output, cacheReadTokens: g.cacheRead, costUsd: g.costMicros ? Math.round(g.costMicros / 100) / 10_000 : null })),
           billedUsd: report.billedUsd, listEquivalentUsd: report.listEquivalentUsd,
           paidToday: { billedUsd: Math.round(today / 100) / 10_000, dailyLimitUsd: config.dailyPaidLimitUsd },
           note: report.note, quota: "Remaining subscription quota is not reported by Claude Code or Codex, so none is shown.",

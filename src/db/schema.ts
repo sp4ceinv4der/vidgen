@@ -420,6 +420,7 @@ export const mcpCalls = sqliteTable("mcp_calls", {
 
 /** One unit of delegated work. Execution leases and retries reuse the `jobs` row named by `jobId`. */
 export const agentTasks = sqliteTable("agent_tasks", {
+  effort: text("effort", { enum: ["minimal", "low", "medium", "high", "xhigh"] }),
   id: text("id").primaryKey(),
   title: text("title").notNull(),
   kind: text("kind", { enum: ["implement", "review", "research", "summarize", "video"] }).notNull(),
@@ -498,6 +499,7 @@ export const agentApprovals = sqliteTable("agent_approvals", {
 
 /** Token use per attempt. `provenance` and `costBasis` keep measured figures apart from estimates. */
 export const agentUsage = sqliteTable("agent_usage", {
+  effort: text("effort"),
   id: integer("id").primaryKey({ autoIncrement: true }),
   taskId: text("task_id").notNull().references(() => agentTasks.id, { onDelete: "cascade" }),
   agent: text("agent").notNull(),

@@ -9,9 +9,10 @@ import { REASONING_EFFORTS } from "./adapters/codex-cli.ts";
 import { getAgentsConfig } from "./config.ts";
 import { setAgentsConfig } from "./config-write.ts";
 import { createReviewedChange, Orchestrator } from "./orchestrator.ts";
-import { agentId, taskKind, taskSpec, type TaskKind } from "./protocol.ts";
+import { agentId, complexity, reasoningEffort, taskKind, taskSpec, type TaskKind } from "./protocol.ts";
 import { createTask, getTask, listTasks, summarizeTask, usageReport } from "./store.ts";
 import { verifyTask } from "./verify.ts";
+import { approveMergedBaseline } from "./baseline.ts";
 import { approvedRepo } from "./worktree.ts";
 
 const collect = (value: string, all: string[] = []) => [...all, value];
@@ -35,9 +36,12 @@ export function agentsCommands(program: Command) {
   group.command("create").description("Create a task (not started until dispatched)")
     .requiredOption("--title <text>").requiredOption("--goal <text>").option("--kind <kind>", "implement|review|research|summarize", "implement")
     .option("--accept <criterion>", "Acceptance criterion (repeatable)", collect).option("--file <path>", "Starting file (repeatable)", collect)
+    .option("--depends-on <id>", "Prerequisite task (repeatable)", collect)
+    .option("--agent <id>").option("--model <id>").option("--effort <level>")
     .option("--notes <text>").option("--base <ref>", "Git ref to start from").option("--complexity <level>", "low|medium|high", "medium").option("--dispatch")
     .action((o) => run((db, orch) => {
-      const task = createTask(db, { title: o.title, kind: taskKind.parse(o.kind) as TaskKind, complexity: o.complexity, spec: specFrom(o) }, "cli");
+      const task = createTask(db, { title: o.title, kind: taskKind.parse(o.kind) as TaskKind, complexity: o.complexity, spec: specFrom(o), dependsOn: o.dependsOn,
+        agent: o.agent, model: o.model, effort: o.effort }, "cli");
       return { task: summarizeTask(db, task), ...(o.dispatch && orch.dispatchTask(task.id)) };
     }));
   group.command("pair").description("Create an implementation task and an independent review that waits for it")
@@ -49,6 +53,8 @@ export function agentsCommands(program: Command) {
       return { implement: implement.id, review: review.id, dispatched: !!o.dispatch };
     }));
   group.command("dispatch <id>").action((id: string) => run((_db, orch) => orch.dispatchTask(id)));
+  group.command("baseline <id> <commit>").description("Confirm a verified merged baseline for a dependent task")
+    .action((id: string, commit: string) => run((db) => approveMergedBaseline(db, approvedRepo(getAgentsConfig(db)), id, commit)));
   group.command("cancel <id>").action((id: string) => run((_db, orch) => ({ cancelled: orch.cancelTask(id) })));
   group.command("list").option("--limit <n>", "", "30").action(({ limit }) => run((db) => listTasks(db, { limit: Number(limit) }).map((t) => summarizeTask(db, t))));
   group.command("show <id>").action((id: string) => run((db) => {
@@ -75,15 +81,21 @@ export function agentsCommands(program: Command) {
       const next = { ...entry, ...(o.effort && { options: { ...entry.options, reasoningEffort: o.effort } }), ...(model !== undefined && { model }), ...(o.enable && { enabled: true }), ...(o.disable && { enabled: false }) };
       return setAgentsConfig(db, { agents: { ...config.agents, [id]: next } }).agents[id];
     }));
-  group.command("prefer <kind> <agents...>").description("Set the order agents are tried for a kind, e.g. `prefer implement codex-cli claude-cli`")
-    .action((kind: string, agents: string[]) => run((db) => {
+  group.command("prefer <kind> <agents...>").description("Set routing for a kind, e.g. `prefer implement codex-cli`. Claude runs only as the primary route or an explicit override.")
+    .option("--complexity <level>").option("--model <id>", "Model for the first agent").option("--effort <level>", "Effort for the first agent")
+    .action((kind: string, agents: string[], options: { complexity?: string; model?: string; effort?: string }) => run((db) => {
       const k = taskKind.parse(kind);
       const config = getAgentsConfig(db);
-      const rule = { kind: k, prefer: agents.map((a) => ({ agent: agentId.parse(a), model: config.agents[agentId.parse(a)]?.model || undefined })) };
-      // Replace the plain rule for this kind; rules that narrow by complexity are left alone.
-      const routing = [...config.routing.filter((r) => r.kind !== k || r.complexity), rule];
+      const level = options.complexity === undefined ? undefined : complexity.parse(options.complexity);
+      const effort = options.effort === undefined ? undefined : reasoningEffort.parse(options.effort);
+      const rule = { kind: k, complexity: level, prefer: agents.map((a, i) => ({
+        agent: agentId.parse(a), ...(i === 0 && { model: options.model, effort }),
+      })) };
+      const routing = [...config.routing.filter((r) => r.kind !== k || r.complexity !== level), rule];
       return setAgentsConfig(db, { routing }).routing.filter((r) => r.kind === k);
     }));
+  group.command("effort-cap <level>").description("Set the maximum Codex effort available to routes and task overrides")
+    .action((level: string) => run((db) => setAgentsConfig(db, { maxCodexEffort: reasoningEffort.parse(level) }).maxCodexEffort));
   group.command("stop").description("Emergency stop: kill running agents, start nothing").action(() => run((_db, orch) => { orch.emergencyStop(); return { emergencyStop: true }; }));
   group.command("resume").description("Clear the emergency stop").action(() => run((_db, orch) => { orch.resume(); return { emergencyStop: false }; }));
 }

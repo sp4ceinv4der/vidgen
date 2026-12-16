@@ -24,7 +24,7 @@ export function addMessage(db: Db, taskId: string, actor: string, type: string, 
 /** Validates the request, checks dependencies, and stores a task in `created`. Nothing runs yet. */
 export function createTask(db: Db, raw: CreateTaskInput, requestedBy: Requester): AgentTask {
   const input = createTaskInput.parse(raw);
-  const spec = taskSpec.parse(input.spec);
+  const spec = taskSpec.parse({ ...input.spec, effort: input.effort ?? input.spec.effort, mergedBase: undefined });
   return db.transaction(() => {
     if (input.idempotencyKey) {
       const existing = db.select().from(agentTasks).where(eq(agentTasks.idempotencyKey, input.idempotencyKey)).get();
@@ -56,7 +56,7 @@ export function createTask(db: Db, raw: CreateTaskInput, requestedBy: Requester)
 }
 
 /** Plain field updates that are not status moves (routing choice, worktree, session). */
-export function updateTask(db: Db, id: string, patch: Partial<Pick<AgentTask, "agent" | "model" | "billing" | "jobId" | "sessionId" | "worktreePath" | "branch" | "baseCommit" | "error" | "spec">>) {
+export function updateTask(db: Db, id: string, patch: Partial<Pick<AgentTask, "agent" | "model" | "effort" | "billing" | "jobId" | "sessionId" | "worktreePath" | "branch" | "baseCommit" | "error" | "spec">>) {
   return db.update(agentTasks).set({ ...patch, updatedAt: now() }).where(eq(agentTasks.id, id)).returning().get();
 }
 
@@ -69,7 +69,7 @@ export function listTasks(db: Db, filter: { status?: TaskStatus[]; limit?: numbe
 }
 
 export const dependenciesOf = (db: Db, id: string) =>
-  db.select({ id: agentTasks.id, status: agentTasks.status, title: agentTasks.title })
+  db.select({ id: agentTasks.id, status: agentTasks.status, title: agentTasks.title, kind: agentTasks.kind })
     .from(agentTaskDeps).innerJoin(agentTasks, eq(agentTasks.id, agentTaskDeps.dependsOnId)).where(eq(agentTaskDeps.taskId, id)).all();
 
 /** A task may start once every dependency has succeeded. A failed or cancelled dependency blocks it for good. */
@@ -77,6 +77,15 @@ export function readiness(db: Db, id: string): "ready" | "waiting" | "blocked" {
   const deps = dependenciesOf(db, id);
   if (deps.some((d) => d.status === "failed" || d.status === "cancelled")) return "blocked";
   return deps.every((d) => d.status === "succeeded") ? "ready" : "waiting";
+}
+
+export function hasDispatchIntent(db: Db, id: string): boolean {
+  return !!db.select({ id: agentMessages.id }).from(agentMessages)
+    .where(and(eq(agentMessages.taskId, id), eq(agentMessages.type, "dispatch_requested"))).get();
+}
+
+export function codeDependencies(db: Db, task: AgentTask) {
+  return dependenciesOf(db, task.id).filter((dep) => dep.kind === "implement" && dep.id !== task.reviewOf && dep.id !== task.parentId);
 }
 
 const COMPLETION = "task_completed";
@@ -129,7 +138,7 @@ export function setCompletionDelivery(db: Db, taskId: string, from: Delivery, to
 }
 
 /** Moves a task along the state machine. Returns undefined if another process moved it first. */
-export function transition(db: Db, id: string, from: TaskStatus, to: TaskStatus, patch: Partial<Pick<AgentTask, "agent" | "model" | "billing" | "jobId" | "sessionId" | "worktreePath" | "branch" | "baseCommit" | "error">> = {}): AgentTask | undefined {
+export function transition(db: Db, id: string, from: TaskStatus, to: TaskStatus, patch: Partial<Pick<AgentTask, "agent" | "model" | "effort" | "billing" | "jobId" | "sessionId" | "worktreePath" | "branch" | "baseCommit" | "error">> = {}): AgentTask | undefined {
   if (!TRANSITIONS[from].includes(to)) throw new TaskError(`A ${from} task cannot become ${to}.`);
   const t = now();
   return db.transaction(() => {
@@ -160,7 +169,7 @@ export function summarizeTask(db: Db, task: AgentTask) {
   const spec = task.spec as TaskSpec;
   const result = task.result as TaskResult | null;
   return {
-    id: task.id, title: task.title, kind: task.kind, status: task.status, agent: task.agent, model: task.model,
+    id: task.id, title: task.title, kind: task.kind, status: task.status, agent: task.agent, model: task.model, effort: task.effort ?? spec.effort ?? null,
     iteration: task.iteration, dependsOn: dependenciesOf(db, task.id).map((d) => ({ id: d.id, status: d.status })),
     goal: spec.goal.slice(0, 200), outcome: result?.outcome ?? null, summary: result?.summary ?? null, error: task.error,
   };
@@ -204,9 +213,9 @@ export const approvalFor = (db: Db, taskId: string, action: ApprovalAction) =>
 export const isApproved = (db: Db, taskId: string, action: ApprovalAction) => approvalFor(db, taskId, action)?.status === "granted";
 export const needsOwner = (action: ApprovalAction) => ALWAYS_APPROVE.includes(action);
 
-export function recordUsage(db: Db, taskId: string, agent: string, model: string, billing: "subscription" | "per_token" | "local", raw: Usage, aiCallId?: string) {
+export function recordUsage(db: Db, taskId: string, agent: string, model: string, billing: "subscription" | "per_token" | "local", raw: Usage, aiCallId?: string, effort?: string) {
   const u = usageSchema.parse(raw);
-  db.insert(agentUsage).values({ taskId, agent, model, billing, ...u, aiCallId, createdAt: now() }).run();
+  db.insert(agentUsage).values({ taskId, agent, model, billing, ...u, aiCallId, effort, createdAt: now() }).run();
 }
 
 /**
@@ -215,11 +224,11 @@ export function recordUsage(db: Db, taskId: string, agent: string, model: string
  */
 export function usageReport(db: Db, sinceMs = 0, taskId?: string) {
   const rows = db.select({
-    agent: agentUsage.agent, billing: agentUsage.billing, provenance: agentUsage.provenance, costBasis: agentUsage.costBasis,
+    agent: agentUsage.agent, model: agentUsage.model, effort: agentUsage.effort, billing: agentUsage.billing, provenance: agentUsage.provenance, costBasis: agentUsage.costBasis,
     calls: sql<number>`count(*)`, input: sql<number>`sum(${agentUsage.inputTokens})`, output: sql<number>`sum(${agentUsage.outputTokens})`,
     cacheRead: sql<number>`sum(${agentUsage.cacheReadTokens})`, costMicros: sql<number>`sum(coalesce(${agentUsage.costMicros}, 0))`,
   }).from(agentUsage).where(taskId ? sql`${agentUsage.createdAt} >= ${sinceMs} and ${agentUsage.taskId} = ${taskId}` : sql`${agentUsage.createdAt} >= ${sinceMs}`)
-    .groupBy(agentUsage.agent, agentUsage.billing, agentUsage.provenance, agentUsage.costBasis).orderBy(asc(agentUsage.agent)).all();
+    .groupBy(agentUsage.agent, agentUsage.model, agentUsage.effort, agentUsage.billing, agentUsage.provenance, agentUsage.costBasis).orderBy(asc(agentUsage.agent)).all();
   return {
     groups: rows,
     billedUsd: rows.filter((r) => r.costBasis === "billed").reduce((s, r) => s + r.costMicros, 0) / 1e6,

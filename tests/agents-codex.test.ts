@@ -59,7 +59,7 @@ test("codex stream: parses chunked JSONL incrementally, sums usage, ignores nois
 test("codex adapter: prompt on stdin, scrubbed env, measured usage, session id, structured report", async () => {
   const f = fake("ok");
   const out = await f.adapter.run(request(f.dir, { model: "gpt-x", options: { reasoningEffort: "low" } }));
-  const call = f.calls()[0]!;
+  const call = f.calls().find((c) => c.args[0] === "exec")!;
   assert.deepEqual(call.leaked, []);
   assert.equal(call.cwd, realpathSync(f.dir));
   assert.match(call.stdin, /Fix add\(\)/);
@@ -89,7 +89,7 @@ test("codex adapter: never bypasses the sandbox or asks for approval; profile ma
     assert.equal(args.some((x) => x === "sandbox_workspace_write.network_access=false"), k === "implement");
   }
   assert.ok(a.buildArgs({ ...base, kind: "review" }).includes('sandbox_mode="read-only"'));
-  assert.ok(a.buildArgs({ ...base, kind: "implement" }).includes('model_reasoning_effort="medium"'));
+  assert.ok(a.buildArgs({ ...base, kind: "implement" }).includes('model_reasoning_effort="low"'));
   assert.throws(() => a.buildArgs({ ...base, kind: "implement", options: { reasoningEffort: "extreme" } }), /Unknown reasoning effort/);
 });
 
@@ -186,3 +186,10 @@ function openDatabaseInMemory() {
   const dir = mkdtempSync(path.join(tmpdir(), "cx-mem-"));
   return openDatabase(dir);
 }
+
+test("Codex validates explicit model and effort locally before exec", async () => {
+  const f = fake("ok");
+  await assert.rejects(f.adapter.run(request(f.dir, { model: "missing" })), /bundled catalog/);
+  await assert.rejects(f.adapter.run(request(f.dir, { model: "gpt-x", options: { reasoningEffort: "high" } })), /bundled catalog/);
+  assert.deepEqual(f.calls().map((call) => call.args), Array.from({ length: 2 }, () => ["debug", "models", "--bundled"]));
+});

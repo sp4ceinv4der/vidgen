@@ -3,8 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agentApprovals, settings } from "../db/schema.ts";
 import { getAgentsConfig } from "./config.ts";
-import type { AgentId } from "./protocol.ts";
-import { dependenciesOf, readiness, type AgentTask } from "./store.ts";
+import type { AgentId, TaskSpec } from "./protocol.ts";
+import { approvalFor, codeDependencies, dependenciesOf, hasDispatchIntent, isApproved, readiness, type AgentTask } from "./store.ts";
 
 /** The orchestrator rewrites its heartbeat every couple of seconds; older than this means it is not running. */
 export const HEARTBEAT_ALIVE_MS = 15_000;
@@ -46,6 +46,15 @@ export function blockedReason(db: Db, task: AgentTask, state = orchestratorState
   const pending = (action: string) => approvals.find((a) => a.action === action);
   if (task.status === "created") {
     if (pending("dispatch")) return "Waiting for the owner to approve running this task in the studio.";
+    if (approvalFor(db, task.id, "dispatch")?.status === "denied") return "The owner denied dispatch.";
+    if (hasDispatchIntent(db, task.id) || isApproved(db, task.id, "dispatch")) {
+      if (state.emergencyStop) return "Emergency stop is on.";
+      const ready = readiness(db, task.id);
+      if (ready === "blocked") return "A prerequisite task failed or was cancelled.";
+      if (ready === "waiting") return "Waiting for prerequisite completion.";
+      if (codeDependencies(db, task).length && !(task.spec as TaskSpec).mergedBase) return "Waiting for the owner to confirm a verified merged baseline.";
+      return state.running ? "Waiting for dispatch reconciliation." : `Start the orchestrator with: ${START_AGENTS}`;
+    }
     return "Created but not dispatched. Call dispatch_task.";
   }
   if (task.status === "queued") {

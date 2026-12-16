@@ -1,9 +1,10 @@
 // Chooses an adapter and model for a task from configuration. Pure: availability and approvals are passed in.
 // Rules it enforces: a subscription adapter is never silently swapped for a per-token one, a paid adapter
 // needs the owner's approval for this task, and a review prefers an agent other than the implementer.
-import type { AgentId, AgentsConfig, Billing, TaskKind } from "./protocol.ts";
+import { reasoningEffort } from "./protocol.ts";
+import type { AgentId, AgentsConfig, Billing, ReasoningEffort, TaskKind } from "./protocol.ts";
 
-export interface Candidate { agent: AgentId; model: string; billing: Billing }
+export interface Candidate { agent: AgentId; model: string; billing: Billing; effort?: ReasoningEffort }
 
 export type RouteResult =
   | { ok: true; candidate: Candidate; note: string }
@@ -11,7 +12,7 @@ export type RouteResult =
 
 export interface RouteInput {
   config: AgentsConfig;
-  task: { kind: TaskKind; complexity: "low" | "medium" | "high"; agent: string | null; model: string | null };
+  task: { kind: TaskKind; complexity: "low" | "medium" | "high"; agent: string | null; model: string | null; effort?: ReasoningEffort };
   /** Adapters that exist and passed their availability check. */
   available: Partial<Record<AgentId, boolean>>;
   /** For reviews: who wrote the change. */
@@ -21,9 +22,14 @@ export interface RouteInput {
 
 export function route({ config, task, available, author, paidApproved }: RouteInput): RouteResult {
   const settings = (agent: AgentId) => config.agents[agent];
-  let list: { agent: AgentId; model?: string }[];
+  let list: { agent: AgentId; model?: string; effort?: ReasoningEffort }[];
   if (task.agent) {
-    list = [{ agent: task.agent as AgentId, model: task.model ?? undefined }];
+    const agent = task.agent as AgentId;
+    const matching = config.routing.filter((rule) => rule.kind === task.kind &&
+      (rule.complexity === undefined || rule.complexity === task.complexity))
+      .sort((a, b) => Number(b.complexity !== undefined) - Number(a.complexity !== undefined))
+      .flatMap((rule) => rule.prefer).find((entry) => entry.agent === agent);
+    list = [matching ?? { agent }];
   } else {
     const rules = config.routing.filter((r) => r.kind === task.kind && (r.complexity === undefined || r.complexity === task.complexity));
     // A rule written for this complexity beats a general one.
@@ -33,13 +39,23 @@ export function route({ config, task, available, author, paidApproved }: RouteIn
   const seen = new Set<string>();
   let candidates: Candidate[] = [];
   for (const entry of list) {
+    // A Claude route must be selected explicitly or lead the matching configuration.
+    // Availability and review preference must never promote a Claude fallback.
+    if (entry.agent === "claude-cli" && list[0]?.agent !== entry.agent) continue;
     const s = settings(entry.agent);
     if (!s?.enabled) continue;
-    const model = entry.model ?? s.model;
+    const model = task.model ?? entry.model ?? s.model;
+    const configuredEffort = task.effort ?? entry.effort ?? s.options.reasoningEffort ?? "low";
+    const effort = entry.agent === "codex-cli" ? reasoningEffort.safeParse(configuredEffort) : undefined;
+    const levels = reasoningEffort.options as readonly string[];
+    if (effort && (!effort.success || levels.indexOf(effort.data) > levels.indexOf(config.maxCodexEffort ?? "low"))) {
+      return { ok: false, reason: "Codex effort exceeds the owner-configured limit or is invalid." };
+    }
+    if (task.effort && !effort) continue;
     const key = `${entry.agent}/${model}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    candidates.push({ agent: entry.agent, model, billing: s.billing });
+    candidates.push({ agent: entry.agent, model, billing: s.billing, effort: effort?.data });
   }
   if (!candidates.length) return { ok: false, reason: `No enabled agent is configured for ${task.kind} tasks.` };
 

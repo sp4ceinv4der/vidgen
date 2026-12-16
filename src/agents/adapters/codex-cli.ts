@@ -27,7 +27,7 @@ export const sandboxFor = (kind: TaskKind, profile?: ExecutionProfile): CodexSan
   PROFILE_SANDBOX[profile && profileAllowed(kind, profile) ? profile : defaultProfile(kind)];
 
 export const REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"] as const;
-export const DEFAULT_EFFORT = "medium";
+export const DEFAULT_EFFORT = "low";
 
 const usageSchema = z.looseObject({
   input_tokens: z.number().default(0),
@@ -164,6 +164,25 @@ export class CodexCliAdapter implements AgentAdapter {
 
   async run(request: RunRequest): Promise<RunOutcome> {
     const args = this.buildArgs(request);
+    if (request.model) {
+      const catalog = await runProcess({
+        command: [...this.command, "debug", "models", "--bundled"],
+        cwd: request.cwd, env: scrubEnv(this.baseEnv), timeoutMs: 15_000, signal: request.signal,
+        maxStdout: 8_000_000,
+      });
+      const schema = z.object({ models: z.array(z.object({
+        slug: z.string(), supported_reasoning_levels: z.array(z.object({ effort: z.string() })),
+      })) });
+      let supported = false;
+      if (catalog.code === 0) {
+        try {
+          supported = schema.parse(JSON.parse(catalog.stdout)).models.some((entry) =>
+            entry.slug === request.model && entry.supported_reasoning_levels.some(
+              (level) => level.effort === (request.options?.reasoningEffort ?? DEFAULT_EFFORT)));
+        } catch { /* An unavailable or unreadable catalog cannot validate a model pin. */ }
+      }
+      if (!supported) throw new AdapterError("bad_output", "Codex model or effort is absent from the installed CLI's bundled catalog. Use the tool default or a supported pair.");
+    }
     const prompt = `${buildPrompt(request.kind, request.spec, request.attachment, true)}\n\n${jsonInstruction(request.kind)}`;
     const stream = new CodexStream();
     let failure: unknown;
@@ -191,7 +210,7 @@ export class CodexCliAdapter implements AgentAdapter {
     }
     if (!stream.finalMessage) throw new AdapterError("crash", `Codex exited with code ${code} and no answer.`, usage);
 
-    const model = request.model || "codex";
+    const model = request.model || "(tool default)";
     const base = { billing: this.billing, model, usage, externalSessionId: stream.threadId, turns: stream.turns, denied: stream.denied };
     const report = reportSchemaFor(request.kind).safeParse(extractJson(stream.finalMessage));
     if (!report.success) {

@@ -6,6 +6,9 @@ process.stdin.setEncoding("utf8").on("data", (d) => (stdin += d)).on("end", () =
   const mode = process.env.FAKE_MODE ?? "ok";
   if (process.env.FAKE_LOG) appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), leaked: Object.keys(process.env).filter((k) => /API_KEY|AUTH_TOKEN|OPENAI|CODEX_API|CONTROL_PLANE/.test(k)) }) + "\n");
   if (args[0] === "--version") return console.log("codex-cli 9.9.9");
+  if (args.join(" ") === "debug models --bundled") {
+    return console.log(JSON.stringify({ models: [{ slug: "gpt-x", supported_reasoning_levels: [{ effort: "low" }] }] }));
+  }
   if (args[0] === "login") {
     if (mode === "apikey") return console.log("Logged in using an API key - sk-***");
     if (mode === "loggedout") { console.error("Not logged in"); process.exit(1); }

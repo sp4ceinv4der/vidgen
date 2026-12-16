@@ -27,6 +27,9 @@ export const defaultProfile = (kind: TaskKind): ExecutionProfile => (kind === "i
 /** Only implementation tasks may edit; every other kind is read-only whatever was asked. */
 export const profileAllowed = (kind: TaskKind, profile: ExecutionProfile) => (kind === "implement" ? profile !== "read_only" : profile === "read_only");
 
+export const reasoningEffort = z.enum(["minimal", "low", "medium", "high", "xhigh"]);
+export type ReasoningEffort = z.infer<typeof reasoningEffort>;
+
 export const COMPLEXITY = ["low", "medium", "high"] as const;
 export const complexity = z.enum(COMPLEXITY);
 
@@ -35,7 +38,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 /** Legal moves. Terminal states have none; a revision is a new task, not a reopened one. */
 export const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
-  created: ["queued", "cancelled"],
+  created: ["queued", "failed", "cancelled"],
   queued: ["running", "cancelled", "failed"],
   running: ["queued", "awaiting_approval", "succeeded", "failed", "cancelled"],
   awaiting_approval: ["succeeded", "failed", "cancelled", "queued"],
@@ -67,6 +70,8 @@ export const taskSpec = z.object({
   baseRef: z.string().min(1).max(100).regex(/^[\w./-]+$/).optional(),
   /** Execution profile; defaults from the kind. Validated against the kind when the task is created. */
   profile: executionProfile.optional(),
+  effort: reasoningEffort.optional(),
+  mergedBase: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   limits: z
     .object({
       /** Upper bound for the context pack handed over, in tokens (estimated, ~4 characters each). */
@@ -90,6 +95,7 @@ export const createTaskInput = z.object({
   /** Optional pin; subject to the allowlist and to the no-paid-fallback rule. */
   agent: agentId.optional(),
   model: z.string().min(1).max(80).optional(),
+  effort: reasoningEffort.optional(),
   idempotencyKey: z.string().min(1).max(100).optional(),
 });
 export type CreateTaskInput = z.input<typeof createTaskInput>;
@@ -184,7 +190,7 @@ const routingRule = z.object({
   kind: taskKind,
   complexity: complexity.optional(),
   /** Tried in order; the first enabled, available adapter that satisfies the budget and billing rules wins. */
-  prefer: z.array(z.object({ agent: agentId, model: z.string().max(80).optional() })).min(1).max(6),
+  prefer: z.array(z.object({ agent: agentId, model: z.string().max(80).optional(), effort: reasoningEffort.optional() })).min(1).max(6),
 });
 
 export const agentsConfig = z.object({
@@ -208,6 +214,7 @@ export const agentsConfig = z.object({
   repos: z.array(z.string().min(1).max(100)).min(1),
   agents: z.partialRecord(agentId, adapterSettings),
   routing: z.array(routingRule),
+  maxCodexEffort: reasoningEffort.optional(),
   /** Start-of-day cap on per-token spend by agents, in USD. Zero blocks every paid adapter. */
   dailyPaidLimitUsd: z.number().min(0).max(1_000),
   emergencyStop: z.boolean(),

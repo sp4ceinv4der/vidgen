@@ -62,8 +62,10 @@ test("implement then independent review: git-measured result, diff by reference,
   assert.equal(usageReport(w.db).listEquivalentUsd, 0.002);
 });
 
-test("review with only one agent available runs in a fresh session and says so; sameAgentReview=false refuses", async (t) => {
-  const w = world(t, { "claude-cli": {}, "codex-cli": { available: false } });
+test("explicit same-agent review runs in a fresh session and says so; sameAgentReview=false refuses", async (t) => {
+  const w = world(t, { "claude-cli": {}, "codex-cli": { available: false } }, {
+    routing: [{ kind: "implement", prefer: [{ agent: "claude-cli" }] }, { kind: "review", prefer: [{ agent: "claude-cli" }] }],
+  });
   const { implement, review } = createReviewedChange(w.db, { title: "A", spec: spec() }, "ui");
   w.orchestrator.dispatchTask(implement.id);
   w.orchestrator.dispatchTask(review.id);
@@ -395,7 +397,7 @@ test("router: pinned agent, complexity precedence, disabled and unavailable skip
   const review = { kind: "review" as const, complexity: "medium" as const, agent: null, model: null };
   const author = { agent: "claude-cli", model: "" };
   assert.equal(pick(route({ config: DEFAULT_AGENTS_CONFIG, task: review, available: both, author, paidApproved: false })), "codex-cli/");
-  assert.equal(pick(route({ config: DEFAULT_AGENTS_CONFIG, task: review, available: { "claude-cli": true }, author, paidApproved: false })), "claude-cli/");
+  assert.match(pick(route({ config: DEFAULT_AGENTS_CONFIG, task: review, available: { "claude-cli": true }, author, paidApproved: false })), /No agent is available/);
 });
 
 test("studio approval routes: list, decide once, local origins only; MCP cannot reach them", async (t) => {

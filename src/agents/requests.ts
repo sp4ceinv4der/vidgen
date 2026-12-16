@@ -7,7 +7,7 @@ import { agentTasks } from "../db/schema.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import { getAgentsConfig } from "./config.ts";
 import { isTerminal, type TaskSpec, type TaskStatus } from "./protocol.ts";
-import { addMessage, getTask, isApproved, requestApproval, requestRevision, TaskError, transition, updateTask, type AgentTask, type Requester } from "./store.ts";
+import { addMessage, approvalFor, codeDependencies, dependenciesOf, getTask, hasDispatchIntent, readiness, taskCompletion, requestApproval, requestRevision, TaskError, transition, updateTask, type AgentTask, type Requester } from "./store.ts";
 
 export const AGENT_JOB = "agent.task";
 /** Restarts the orchestrator survives per task without using up its configured retries. */
@@ -15,6 +15,7 @@ export const CRASH_ALLOWANCE = 3;
 
 export type DispatchResult =
   | { state: "queued" }
+  | { state: "waiting" | "blocked"; reason: string }
   | { state: "approval_required"; approvalId: string }
   /** Already queued, running or finished: dispatching twice is harmless. */
   | { state: "already"; status: TaskStatus };
@@ -24,14 +25,35 @@ export type DispatchResult =
  * coding waits for the owner's approval even when the owner created the task.
  */
 export function dispatch(db: Db, queue: JobQueue, taskId: string, by: Requester): DispatchResult {
+  return db.transaction(() => dispatchInTransaction(db, queue, taskId, by), { behavior: "immediate" });
+}
+
+function dispatchInTransaction(db: Db, queue: JobQueue, taskId: string, by: Requester): DispatchResult {
   const task = getTask(db, taskId);
   if (!task) throw new TaskError("Unknown task.");
   if (task.status !== "created") return { state: "already", status: task.status };
   const config = getAgentsConfig(db);
   if (config.emergencyStop) throw new TaskError("Emergency stop is on. The owner must resume the orchestrator first.");
-  if (by === "chatgpt" && config.dispatchApprovalKinds.includes(task.kind) && !isApproved(db, taskId, "dispatch")) {
+  const approvalStatus = approvalFor(db, taskId, "dispatch")?.status;
+  if (approvalStatus === "denied") return { state: "blocked", reason: "The owner denied dispatch." };
+  if (approvalStatus === "pending" || ((by === "chatgpt" || task.requestedBy === "chatgpt") &&
+      config.dispatchApprovalKinds.includes(task.kind) && approvalStatus !== "granted")) {
     const approval = requestApproval(db, taskId, "dispatch", `Run ${task.kind} task "${task.title}"`, "chatgpt");
     return { state: "approval_required", approvalId: approval.id };
+  }
+  if (!hasDispatchIntent(db, taskId)) addMessage(db, taskId, by, "dispatch_requested", "Dispatch requested.");
+  const ready = readiness(db, taskId);
+  if (ready === "blocked") {
+    const reason = "A task it depends on failed or was cancelled.";
+    transition(db, taskId, "created", "failed", { error: reason });
+    return { state: "blocked", reason };
+  }
+  if (ready === "waiting" || dependenciesOf(db, taskId).some((dep) => taskCompletion(db, dep.id)?.status !== "succeeded")) {
+    return { state: "waiting", reason: "Waiting for prerequisite completion." };
+  }
+  const spec = task.spec as TaskSpec;
+  if (codeDependencies(db, task).length && !spec.mergedBase) {
+    return { state: "waiting", reason: "Waiting for the owner to confirm a verified merged baseline." };
   }
   // Two concurrent dispatches: only one wins the created -> queued move; the other sees `already`.
   if (!transition(db, taskId, "created", "queued")) return { state: "already", status: getTask(db, taskId)!.status };
