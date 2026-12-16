@@ -18,6 +18,8 @@ import { AGENT_JOB, createReviewedChange, Orchestrator } from "../src/agents/orc
 import { taskSpec, type AgentId } from "../src/agents/protocol.ts";
 import { route } from "../src/agents/router.ts";
 import { createTask, getTask, listTasks, transition, usageReport, type AgentTask } from "../src/agents/store.ts";
+import { verifyTask } from "../src/agents/verify.ts";
+import { AGENT_TOOLS } from "../src/mcp/agent-tools.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { API } from "../src/server/contract.ts";
 import { buildServer } from "../src/server/server.ts";
@@ -280,6 +282,34 @@ test("an agent that touches secrets or changes nothing is stopped as blocked and
   assert.ok(await until(lazy, finished(lazy, none.id)));
   assert.equal(statusOf(lazy, none.id), "failed");
   assert.match((getTask(lazy.db, none.id)!.result as { summary: string }).summary, /No files were changed/);
+});
+
+test("blocked Codex work retains its commit and diff and exposes owner verification", async (t) => {
+  const w = world(t, { "codex-cli": {
+    outcome: "blocked",
+    edit: (cwd) => writeFileSync(path.join(cwd, ".gitattributes"), "*.txt export-ignore\n"),
+  } });
+  const task = createTask(w.db, { title: "verification", kind: "implement", spec: spec() }, "ui");
+  w.orchestrator.dispatchTask(task.id);
+  assert.ok(await until(w, finished(w, task.id)));
+  const done = getTask(w.db, task.id)!;
+  const result = done.result as import("../src/agents/protocol.ts").TaskResult;
+  assert.equal(result.outcome, "blocked");
+  assert.equal(result.commit, w.git("rev-parse", done.branch!).trim());
+  assert.equal(result.artifacts[0]?.kind, "diff");
+  assert.equal(result.verification, undefined);
+
+  const image = `sha256:${"a".repeat(64)}`;
+  await assert.rejects(verifyTask(w.db, w.root, task.id, "b".repeat(40), image), /exact recorded commit/);
+  // Attribute changes block export before Docker can run.
+  const verification = await verifyTask(w.db, w.root, task.id, result.commit!, image);
+  assert.equal(verification.status, "blocked");
+  assert.deepEqual(verification.checks.map((check) => check.status), ["blocked", "blocked"]);
+  for (const name of ["get_task_status", "get_task_result"]) {
+    const tool = AGENT_TOOLS.find((entry) => entry.name === name)!;
+    const report = await tool.run({ db: w.db, dataDir: w.dataDir, root: w.root, planning: {} as never }, { task: task.id });
+    assert.deepEqual((report as { verification: unknown }).verification, verification);
+  }
 });
 
 test("agents get only tracked files: ignored and untracked files in the repository are absent from the worktree", async (t) => {

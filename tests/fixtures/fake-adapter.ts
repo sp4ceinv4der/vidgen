@@ -16,6 +16,7 @@ export interface FakeOptions {
   hang?: boolean;
   /** Summary text of a successful report. */
   summary?: string;
+  outcome?: RunOutcome["report"]["outcome"];
 }
 
 export class FakeAdapter implements AgentAdapter {
@@ -70,7 +71,7 @@ export class FakeAdapter implements AgentAdapter {
         const edit = this.options.edit ?? ((cwd, r) => writeFileSync(path.join(cwd, "feature.txt"), `by ${r.taskId}\n${this.calls.length}\n`));
         edit(request.cwd, request);
       }
-      return { ...base, report: { outcome: "done", summary: this.options.summary ?? "Done.", followUps: [] } };
+      return { ...base, report: { outcome: this.options.outcome ?? "done", summary: this.options.summary ?? "Done.", followUps: [] } };
     } finally {
       this.active--;
     }

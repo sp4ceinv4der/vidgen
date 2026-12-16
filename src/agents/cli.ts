@@ -11,6 +11,7 @@ import { setAgentsConfig } from "./config-write.ts";
 import { createReviewedChange, Orchestrator } from "./orchestrator.ts";
 import { agentId, taskKind, taskSpec, type TaskKind } from "./protocol.ts";
 import { createTask, getTask, listTasks, summarizeTask, usageReport } from "./store.ts";
+import { verifyTask } from "./verify.ts";
 import { approvedRepo } from "./worktree.ts";
 
 const collect = (value: string, all: string[] = []) => [...all, value];
@@ -57,6 +58,10 @@ export function agentsCommands(program: Command) {
       messages: db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(30).all().reverse().map((m) => `${m.actor}: ${m.type} ${m.body}`),
       approvals: db.select().from(agentApprovals).where(eq(agentApprovals.taskId, id)).all().map((a) => `${a.action}: ${a.status}`) };
   }));
+  group.command("verify <id> <commit>").description("Owner approval to verify a reviewed Codex commit in an offline container")
+    .requiredOption("--image <id>", "Trusted local verifier image ID (sha256:...)")
+    .action((id: string, commit: string, { image }: { image: string }) => run((db) =>
+      verifyTask(db, approvedRepo(getAgentsConfig(db)), id, commit, image)));
   group.command("usage").description("Measured and estimated usage by agent").action(() => run((db) => usageReport(db)));
   group.command("config").description("Show routing, models, limits and switches").action(() => run((db) => getAgentsConfig(db)));
   group.command("model <agent> [model]").description("Set the model an agent uses (empty = the tool's own default); also --enable/--disable")

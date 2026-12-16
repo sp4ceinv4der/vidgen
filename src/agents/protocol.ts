@@ -122,10 +122,28 @@ export const artifactRef = z.object({
 });
 export type ArtifactRef = z.infer<typeof artifactRef>;
 
+const verificationCheck = z.object({
+  command: z.enum(["typecheck", "test"]),
+  status: z.enum(["passed", "failed", "blocked"]),
+  note: z.string(),
+  exitCode: z.number().nullable(),
+});
+
+export const verificationResult = z.object({
+  commit: z.string(),
+  image: z.string(),
+  finishedAt: z.number(),
+  status: z.enum(["passed", "failed", "blocked"]),
+  checks: z.array(verificationCheck),
+});
+export type VerificationResult = z.infer<typeof verificationResult>;
+
 export const taskResult = z.object({
   outcome: z.enum(["done", "blocked", "failed"]),
   /** The only prose a requester needs to read. */
   summary: z.string().max(1_500),
+  commit: z.string().regex(/^[0-9a-f]{40}$/).optional(),
+  verification: verificationResult.optional(),
   filesChanged: z.array(repoPath).max(200).default([]),
   tests: z.object({ ran: z.boolean(), passed: z.number().int().min(0), failed: z.number().int().min(0), note: z.string().max(300).default("") }).optional(),
   /** Review tasks: structured findings instead of free text. */

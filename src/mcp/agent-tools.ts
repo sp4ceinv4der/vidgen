@@ -209,16 +209,18 @@ export const AGENT_TOOLS: Tool[] = [
   },
   {
     name: "get_task_status", group: "agents", title: "Task status", annotations: READ_ONLY,
-    description: "One task's state: status, agent and model, execution profile, what it is waiting for (blocked), prerequisites, pending owner approvals, measured token use and the latest few log lines. Small; poll this rather than asking for results.",
+    description: "One task's state: status, agent and model, execution profile, recorded commit and owner verification, what it is waiting for (blocked), prerequisites, pending owner approvals, measured token use and the latest few log lines. Small; poll this rather than asking for results.",
     input: { task: taskArg, messages: z.number().int().min(0).max(30).default(5) },
     run(ctx, { task: id, messages = 5 }: { task: string; messages?: number }) {
       return guard(() => {
         const task = need(ctx, id);
         const spec = task.spec as TaskSpec;
+        const result = task.result as TaskResult | null;
         const usage = usageReport(ctx.db, 0, id).groups;
         const log = ctx.db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(messages).all().reverse();
         return {
           ...compact(ctx, task), goal: short(spec.goal, 300), profile: spec.profile ?? (task.kind === "implement" ? "edit_and_test" : "read_only"),
+          outcome: result?.outcome ?? null, commit: result?.commit ?? null, verification: result?.verification ?? null,
           billing: task.billing, branch: task.branch, requestedBy: task.requestedBy, reviewOf: task.reviewOf, parent: task.parentId,
           createdAt: new Date(task.createdAt).toISOString(), startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : null, finishedAt: task.finishedAt ? new Date(task.finishedAt).toISOString() : null,
           error: task.error ? redact(short(task.error, 300)) : null,
@@ -233,7 +235,7 @@ export const AGENT_TOOLS: Tool[] = [
   },
   {
     name: "get_task_result", group: "agents", title: "Task result", annotations: READ_ONLY,
-    description: "The structured result of a finished task: outcome, summary, tests, review verdict and findings, changed files (measured from git) and artifact references. Findings and files page with offsets. Use get_git_diff or get_task_artifact for the diff or logs.",
+    description: "The structured result of a finished task: outcome, summary, agent-reported tests, exact commit and owner verification, review verdict and findings, changed files (measured from git) and artifact references. Findings and files page with offsets. Use get_git_diff or get_task_artifact for the diff or logs.",
     input: { task: taskArg, offset: z.number().int().min(0).default(0).describe("Where to start in findings and files."), limit: z.number().int().min(1).max(50).default(20) },
     run(ctx, { task: id, offset = 0, limit = 20 }: { task: string; offset?: number; limit?: number }) {
       return guard(() => {
@@ -246,6 +248,7 @@ export const AGENT_TOOLS: Tool[] = [
         const files = page(result.filesChanged);
         return {
           id, status: task.status, available: true, outcome: result.outcome, summary: redact(result.summary), tests: result.tests ?? null,
+          commit: result.commit ?? null, verification: result.verification ?? null,
           review: result.review ? { verdict: result.review.verdict, findings: f.items.map((x) => ({ ...x, text: redact(x.text) })), findingsTotal: f.total, findingsNextOffset: f.nextOffset } : null,
           filesChanged: files.items, filesTotal: files.total, filesNextOffset: files.nextOffset,
           artifacts: result.artifacts, followUps: result.followUps.map(redact), branch: task.branch,

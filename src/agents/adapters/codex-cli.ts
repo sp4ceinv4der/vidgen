@@ -164,7 +164,7 @@ export class CodexCliAdapter implements AgentAdapter {
 
   async run(request: RunRequest): Promise<RunOutcome> {
     const args = this.buildArgs(request);
-    const prompt = `${buildPrompt(request.kind, request.spec, request.attachment)}\n\n${jsonInstruction(request.kind)}`;
+    const prompt = `${buildPrompt(request.kind, request.spec, request.attachment, true)}\n\n${jsonInstruction(request.kind)}`;
     const stream = new CodexStream();
     let failure: unknown;
     let code: number | null = null;

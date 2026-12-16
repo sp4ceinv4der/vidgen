@@ -269,6 +269,7 @@ export class Orchestrator {
       let files: string[] = [];
       const artifacts: ArtifactRef[] = [];
       let report = outcome.report;
+      let commit: string | undefined;
       if (coding) {
         files = await changedFiles(worktree, baseCommit);
         const touched = files.filter((f) => PROTECTED.test(f));
@@ -276,12 +277,12 @@ export class Orchestrator {
           report = { ...report, outcome: "blocked", summary: `Stopped: protected files were changed (${touched.join(", ")}). Nothing was committed.` };
         } else if (files.length) {
           artifacts.push(saveArtifact(this.db, this.o.dataDir, taskId, "diff", await diffAgainstBase(worktree, baseCommit), `${files.length} files`));
-          await commitWork(worktree, `agent ${taskId.slice(0, 8)}: ${task.title}`);
+          commit = await commitWork(worktree, `agent ${taskId.slice(0, 8)}: ${task.title}`);
         } else if (report.outcome === "done") {
           report = { ...report, outcome: "blocked", summary: `No files were changed. ${report.summary}`.slice(0, 1_500) };
         }
       }
-      const result: TaskResult = { ...report, filesChanged: files, artifacts };
+      const result: TaskResult = { ...report, filesChanged: files, artifacts, commit, verification: undefined };
       const ok = report.outcome === "done";
       const finished = finishTask(this.db, taskId, "running", ok ? "succeeded" : "failed", result);
       if (!ok) updateTask(this.db, taskId, { error: report.summary.slice(0, 500) });

@@ -13,14 +13,16 @@ const ROLE: Record<TaskKind, string> = {
   video: "Work on the video-production task described. Do not publish, upload or spend money.",
 };
 
-export function buildPrompt(kind: TaskKind, spec: TaskSpec, attachment?: { label: string; text: string }): string {
+export function buildPrompt(kind: TaskKind, spec: TaskSpec, attachment?: { label: string; text: string }, codexVerification = false): string {
   const parts = [ROLE[kind], `Goal: ${spec.goal}`];
   if (spec.acceptance.length) parts.push(`Acceptance criteria:\n${spec.acceptance.map((a, i) => `${i + 1}. ${a}`).join("\n")}`);
   if (spec.files.length) parts.push(`Start from: ${spec.files.join(", ")}`);
   if (spec.notes) parts.push(`Notes: ${spec.notes}`);
   parts.push(
     "Rules: stay inside this repository; never read or print secrets, .env files or credentials; do not use the network. " +
-      "If something blocks you, stop and report outcome \"blocked\" with the reason instead of working around it.",
+      (codexVerification && kind === "implement"
+        ? "Continue editing and run feasible focused checks when baseline checks hit environmental restrictions. Preserve your changes for review. Report passing checks, genuine failures and environmental blocks separately. Leave exact-commit verification to the owner."
+        : 'If something blocks you, stop and report outcome "blocked" with the reason instead of working around it.'),
   );
   parts.push("Finish with the structured report only: outcome, a summary under 1,000 characters, tests run (if any), and follow-ups.");
   const head = parts.join("\n\n");

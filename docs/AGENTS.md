@@ -90,3 +90,42 @@ variables are removed from the child's environment.
   medium, because the owner's own config says high); `npm run cli -- agents prefer implement codex-cli claude-cli`
   (also `review`, `research`, `summarize`). A single task can pin `agent: "codex-cli"` in `create_task`.
 - Tests: `tests/agents-codex.test.ts` with `tests/fixtures/fake-codex.mjs` (no network, no allowance).
+
+## Owner verification of a Codex commit
+
+A finished Codex implementation can have a measured diff and commit even if its
+sandbox checks were blocked. Review the diff and the full commit from
+`get_task_result` or the local task report. The task outcome and agent-reported
+tests describe the agent run. The separate `verification` field describes the
+latest owner run for that exact commit. An absent or blocked result is unverified.
+
+From the trusted studio checkout, with its normal task database selected, the
+owner approves the reviewed commit by running:
+
+```sh
+npm run cli -- agents verify TASK_ID FULL_COMMIT_SHA --image sha256:LOCAL_IMAGE_ID
+```
+
+Use a trusted, preloaded Linux Docker image with Node 24+, `sh`, `tar`, `cmp`,
+Git and FFmpeg. Provision Linux dependencies from the reviewed lockfile in
+`/opt/verification/node_modules` and place that lockfile at
+`/opt/verification/package-lock.json`. For integration coverage, provision
+Kokoro models and Playwright Chromium in `/opt/verification/models` and
+`/opt/verification/browsers`. Image preparation is an owner prerequisite.
+The runner uses the default local Docker socket and never pulls or installs
+anything. The image should contain no credentials or production data.
+
+The runner exports the recorded commit from Git and mounts only that snapshot
+read-only. Each check starts a fresh container with networking disabled,
+its own temporary home and data directories, and a fixed environment.
+It invokes the two TypeScript checks and the Node test suite directly to avoid
+package lifecycle scripts. The owner reviews the code because the test suite
+executes repository code inside the container. Commits changing Git archive
+attributes, or containing protected paths or submodules, are blocked.
+
+The latest result records the commit, verifier image ID, timestamp, command
+statuses and exit codes. Both checks must pass for verification to pass.
+Recognized loopback, Chromium, and missing local dependency errors are reported as blocked
+when all failing TAP entries match. Unknown failures remain failures.
+MCP exposes verification through `get_task_status` and `get_task_result`.
+The owner command records results without merging or launching the studio.
