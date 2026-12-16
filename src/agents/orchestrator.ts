@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agentApprovals, agentArtifacts, agentSessions, agentTasks, jobs, settings } from "../db/schema.ts";
 import { NonRetryableError, Worker, type JobContext, type JobResult } from "../jobs/worker.ts";
@@ -97,6 +97,14 @@ export class Orchestrator {
     const adapters = Object.fromEntries([...this.availability].map(([id, a]) => [id, { ok: a.ok, detail: a.detail, checkedAt: a.at }]));
     const value = { pid: process.pid, startedAt: this.startedAt, heartbeatAt: Date.now(), active: this.active, adapters };
     this.db.insert(settings).values({ key: "agents-status", value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+  }
+
+  clearHeartbeat(): void {
+    this.db.delete(settings).where(and(
+      eq(settings.key, "agents-status"),
+      sql`json_extract(${settings.value}, '$.pid') = ${process.pid}`,
+      sql`json_extract(${settings.value}, '$.startedAt') = ${this.startedAt}`,
+    )).run();
   }
 
   /** Checks every adapter now (the studio and MCP read the result from the heartbeat). */

@@ -15,7 +15,11 @@
     "ui": "vite build web && node src/server/main.ts",
     "ui:dev": "vite web",
     "mcp": "node src/mcp/main.ts",
-    "agents": "node src/agents/main.ts"
+    "agents": "node src/agents/main.ts",
+    "studio:start": "node src/studio/main.ts start",
+    "studio:stop": "node src/studio/main.ts stop",
+    "studio:restart": "node src/studio/main.ts restart",
+    "studio:status": "node src/studio/main.ts status"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

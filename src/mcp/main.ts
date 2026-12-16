@@ -1,3 +1,4 @@
+import { studioLifecycle, untilStopped } from "../studio/lifecycle.ts";
 // npm run mcp: the read-only MCP server for an AI assistant, on 127.0.0.1:8787/mcp.
 import path from "node:path";
 import { createApp } from "../app.ts";
@@ -27,4 +28,13 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     app.close();
     process.exit();
   });
+}
+
+
+const managed = studioLifecycle();
+if (managed) {
+  managed.ready();
+  await untilStopped(managed.stop.signal);
+  await mcp.close();
+  app.close();
 }

@@ -196,3 +196,5 @@ Kokoro-82M model (Apache-2.0), kokoro-js (Apache-2.0), Playwright (Apache-2.0), 
 map data via world-atlas (public domain data, ISC package), d3-geo and d3-array (ISC), Inter and Source Serif 4 fonts
 (OFL-1.1). FFmpeg builds with libx264 are GPL. Kokoro's text-to-phoneme step uses eSpeak NG
 compiled in the `phonemizer` package; check its licence terms before redistributing the app.
+
+For background startup, status, restart and shutdown, see [studio services](docs/STUDIO_SERVICES.md).

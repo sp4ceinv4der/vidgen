@@ -1,3 +1,4 @@
+import { studioLifecycle, untilStopped } from "../studio/lifecycle.ts";
 import { createApp } from "../app.ts";
 import { buildServer } from "./server.ts";
 import { freePort } from "./takeover.ts";
@@ -6,7 +7,9 @@ const app = createApp();
 const server = buildServer({ dataDir: app.dataDir, scripts: app.scripts, planning: app.planning });
 const port = Number(process.env.DOCUMENTARY_PORT || 4310);
 
+const managed = studioLifecycle();
 const stop = new AbortController();
+const signal = managed?.stop.signal ?? stop.signal;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.once(signal, async () => {
     stop.abort();
@@ -20,7 +23,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 try {
   await server.listen({ host: "127.0.0.1", port });
 } catch (error) {
-  if ((error as { code?: string }).code !== "EADDRINUSE" || !(await freePort(port))) throw error;
+  if (managed || (error as { code?: string }).code !== "EADDRINUSE" || !(await freePort(port))) throw error;
   // The old run may still be closing its socket: try again for a few seconds.
   for (let attempt = 0; ; attempt++) {
     try {
@@ -34,4 +37,17 @@ try {
 }
 console.log(`Documentary studio: http://localhost:${port}`);
 console.log(`Data: ${app.dataDir}`);
-await app.serveWork(stop.signal);
+managed?.ready();
+const work = app.serveWork(signal);
+if (managed) {
+  const closing = untilStopped(signal).then(() => server.close());
+  try {
+    await work;
+  } finally {
+    managed.stop.abort();
+    await closing;
+    app.close();
+  }
+} else {
+  await work;
+}

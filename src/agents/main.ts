@@ -1,3 +1,4 @@
+import { studioLifecycle } from "../studio/lifecycle.ts";
 // `npm run agents`: the orchestrator process. Separate from the studio so a crash in one never stops the other.
 // Uses the same database and job queue; claims only "agent.task" jobs.
 import { openDatabase } from "../db/client.ts";
@@ -9,10 +10,19 @@ import type { AgentAdapter } from "./adapters/types.ts";
 import { getAgentsConfig } from "./config.ts";
 import { Orchestrator } from "./orchestrator.ts";
 import type { AgentId } from "./protocol.ts";
+import { HEARTBEAT_ALIVE_MS, readHeartbeat } from "./status.ts";
 import { approvedRepo } from "./worktree.ts";
 
 const dataDir = resolveDataDir();
 const db = openDatabase(dataDir);
+const managed = studioLifecycle();
+const previous = managed ? readHeartbeat(db) : null;
+if (previous && Date.now() - previous.heartbeatAt < HEARTBEAT_ALIVE_MS) {
+  // A clean managed shutdown clears its heartbeat. An unclean one expires naturally.
+  console.error("An agent orchestrator heartbeat is still fresh. Stop the manual instance and wait for it to expire.");
+  db.$client.close();
+  throw new Error("Agent orchestrator already active");
+}
 const config = getAgentsConfig(db);
 const repoRoot = approvedRepo(config);
 
@@ -32,5 +42,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 
 const orchestrator = new Orchestrator({ db, dataDir, repoRoot, adapters, queue: new JobQueue(db), log });
 await orchestrator.refreshAvailability();
-await orchestrator.run(stop.signal);
+managed?.ready();
+await orchestrator.run(managed?.stop.signal ?? stop.signal);
+if (managed) orchestrator.clearHeartbeat();
 db.$client.close();
