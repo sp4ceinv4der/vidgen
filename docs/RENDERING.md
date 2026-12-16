@@ -92,3 +92,59 @@ at most 4. Narration, the orchestrator and the final join have their own worker.
   FFmpeg, kills it twice, resumes it and verifies the result. It takes about 40 minutes and 1 GB on a
   12-core Windows machine.
   `npm run stress -- --scenes 12 --width 640 --height 360 --fps 15` is a few-minute version.
+
+## Local aviation previews
+
+From the repository root with Node 24+, installed dependencies, Playwright Chromium and FFmpeg,
+run either command. Each writes silent 2560×1440, 30 fps MP4s and the matching scene JSON under
+`tmp/aviation/`. These use the scene renderer directly and leave the studio, projects, voice and
+animation library alone. Add `--json` to export just the parameters without launching Chromium.
+
+```sh
+node scripts/preview-aviation.ts cutaway relay
+node scripts/preview-aviation.ts terminal-window
+```
+
+The diagrams work without a database. The window shot needs the owner's media library under
+`documentary-data/` or the existing `DOCUMENTARY_DATA_DIR`. It reads the media table in read-only
+mode and uses the same licensed runway, aircraft, clouds and tug as the toolkit samples.
+See [aviation-scenes.ts](../scripts/aviation-scenes.ts) for the exact hash prefixes and settings.
+If those records are absent, use [licensed library references](MEDIA.md) in the scene editor.
+Choose an empty runway, soft cloud cutouts, a tightly cropped transparent side view of a plane
+in flight and a separate foreground vehicle. Check rights, credits and the direction of travel.
+Keep the aircraft neutral and use this as a general illustration only.
+
+In the studio, paste one JSON object into **Animation parameters (advanced)** and choose
+**Use these parameters**. The generated `terminal-window.json` includes the full file references
+and credits. For another `stopmotion` photo scene, set `windowTrack` to `"right"` or `"left"`,
+`ground` to `"tarmac"` and the aircraft actor's `print` to `"silhouette"` to remove all livery.
+Use a transparent PNG for that actor. The window moves fastest, followed by the front, middle
+and back lanes, then the photograph. A moving actor waits at its starting position until its cue.
+For a shorter shot, reduce the actor's `seconds` to fit the measured narration.
+
+The following examples use sentence zero, set at 1.2 seconds in the preview. Omit `cue` to
+start automatically. The switch opens over seven seconds in the sample. Its hardware details
+are illustrative. The nine-second relay repeats the message and marks the entire shot as
+conceptual. It shows no verified airport topology or measured transmission times.
+
+```json
+{"template":"cutaway","cover":"Housing","board":"Circuit board","ports":"Network ports","cue":0}
+```
+
+```json
+{
+  "template": "relay", "sender": "Gate desk", "hub": "Flight information", "cue": 0,
+  "receivers": [
+    {"device": "display", "label": "Departure board"},
+    {"device": "desk", "label": "Check-in desk"},
+    {"device": "phone", "label": "Passenger app"}
+  ]
+}
+```
+
+Check the opening, the separation of the layers, the handoff at each device and the final
+hold. Verify an output's size, rate and frame count locally with FFprobe.
+
+```sh
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames tmp/aviation/relay.mp4
+```

@@ -60,7 +60,7 @@ function recastActor(actor: Actor, member: CastMember): Actor {
     // Pictures are taken to face right (the template turns them to where they go or look).
     flip: member.view === "side" && member.faces === "left",
     height: HEIGHT[member.role],
-    print: people ? "mono" : "colour",
+    print: actor.print === "silhouette" ? "silhouette" : people ? "mono" : "colour",
   };
 }
 

@@ -8,6 +8,7 @@
 // documentary-data/samples/toolkit-showreel.mp4. With --reel=name, only the named segments are
 // rendered and joined, in the order given, into documentary-data/samples/<name>.mp4: a short reel
 // of what changed.
+import { aviationScenes } from "./aviation-scenes.ts";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -618,6 +619,7 @@ const segments: Segment[] = [
       return { ...footage("09e62ae153", 1), overlay: { template: "logo", picture: logo, name: "Amazon Web Services", frame: await frameColour(dataDir, `library/${logo.file}`), corner: "top-right", cue: 0 } };
     },
   },
+  ...aviationScenes(media),
   {
     name: "outro", label: "outro · the closing card", seconds: 7,
     visual: () => ({ template: "outro", kicker: "Animation toolkit", title: "Everything we can draw", note: "Samples on licensed pictures and footage", picture: media("1d21d943d2") }),

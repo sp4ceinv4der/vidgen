@@ -10,6 +10,7 @@ window.TEMPLATES.stopmotion = (T) => {
   const c = canvas();
   const W = 1920;
   const H = 1080;
+  const track = visual.windowTrack;
   const RATE = visual.rate === "threes" ? 8 : 12;
   const EDGE = "#fbf8f1";
   const TONES = {
@@ -578,7 +579,8 @@ window.TEMPLATES.stopmotion = (T) => {
     if (edgedCache.has(key)) return edgedCache.get(key);
     const image = scene.decoded?.[file];
     if (!image) return null;
-    const scale = sheet ? 1 : Math.min(1, 900 / Math.max(image.naturalWidth, image.naturalHeight));
+    const silhouette = treatment === "silhouette";
+    const scale = sheet ? 1 : Math.min(1, (silhouette ? 1800 : 900) / Math.max(image.naturalWidth, image.naturalHeight));
     const w = Math.round(image.naturalWidth * scale);
     const h = Math.round(image.naturalHeight * scale);
     const inked = document.createElement("canvas");
@@ -586,7 +588,16 @@ window.TEMPLATES.stopmotion = (T) => {
     inked.height = h;
     const ic = inked.getContext("2d", { willReadFrequently: true });
     ic.drawImage(image, 0, 0, w, h);
-    if (treatment !== "colour") {
+    if (silhouette) {
+      // Backlight the actual outline. Even a monochrome conversion would retain logos.
+      const light = ic.createLinearGradient(0, 0, 0, h);
+      light.addColorStop(0, "#647f90");
+      light.addColorStop(0.55, "#243f53");
+      light.addColorStop(1, "#101c2a");
+      ic.globalCompositeOperation = "source-in";
+      ic.fillStyle = light;
+      ic.fillRect(0, 0, w, h);
+    } else if (treatment !== "colour") {
       const data = ic.getImageData(0, 0, w, h);
       const d = data.data;
       // Stretch the picture's own tones first, so a backlit figure prints with its folds and
@@ -625,7 +636,7 @@ window.TEMPLATES.stopmotion = (T) => {
     ic.globalAlpha = 0.15;
     ic.fillStyle = grain;
     ic.fillRect(0, 0, w, h);
-    const b = 9;
+    const b = silhouette && !sheet ? Math.max(2, Math.round(w * 0.005)) : 9;
     const out = document.createElement("canvas");
     out.width = w + b * 2;
     out.height = h + b * 2;
@@ -646,16 +657,18 @@ window.TEMPLATES.stopmotion = (T) => {
 
   // ---- The backdrop: a drawn street or a library photograph as a duotone print. ----
   const back = document.createElement("canvas");
-  back.width = W;
-  back.height = H;
+  const density = track ? window.devicePixelRatio : 1;
+  back.width = Math.round(W * density);
+  back.height = Math.round(H * density);
   const bg = back.getContext("2d");
+  bg.scale(density, density);
   const picture = visual.picture ? scene.decoded?.[visual.picture.file] : null;
   if (picture) {
     const scale = Math.max(W / picture.naturalWidth, H / picture.naturalHeight);
     const w = picture.naturalWidth * scale;
     const h = picture.naturalHeight * scale;
     bg.drawImage(picture, (W - w) / 2, (H - h) / 2, w, h);
-    const image = bg.getImageData(0, 0, W, H);
+    const image = bg.getImageData(0, 0, back.width, back.height);
     const d = image.data;
     for (let i = 0; i < d.length; i += 4) {
       if (natural) {
@@ -670,11 +683,11 @@ window.TEMPLATES.stopmotion = (T) => {
     bg.putImageData(image, 0, 0);
     // A coarse dot screen over the shadows, as in a cheap print.
     const cell = 9;
-    const small = bg.getImageData(0, 0, W, H).data;
-    bg.fillStyle = `rgba(${tone.dark.join(",")}, ${natural ? 0.16 : 0.55})`;
+    const small = image.data;
+    bg.fillStyle = `rgba(${tone.dark.join(",")}, ${track ? 0.12 : natural ? 0.16 : 0.55})`;
     for (let y = cell / 2; y < H; y += cell) {
       for (let x = (y / cell) % 2 ? cell : cell / 2; x < W; x += cell) {
-        const i = (Math.floor(y) * W + Math.floor(x)) * 4;
+        const i = (Math.floor(y * density) * back.width + Math.floor(x * density)) * 4;
         const dark = natural
           ? 1 - (0.299 * small[i] + 0.587 * small[i + 1] + 0.114 * small[i + 2]) / 255
           : 1 - (small[i] - tone.dark[0]) / Math.max(1, tone.light[0] - tone.dark[0]);
@@ -1198,16 +1211,17 @@ window.TEMPLATES.stopmotion = (T) => {
    * are, so travel, flight and the camera glide while limbs still move frame by frame.
    */
   function drawActor(g, actor, t, frame, now = t) {
-    if (now < actor.start && actor.moving) return;
+    if (now < actor.start && actor.moving && !track) return;
     const placed = place(actor, now);
     const { p } = placed;
     const { travelled } = place(actor, t);
     const x = actor.recede ? placed.x + (W / 2 - placed.x) * 0.18 * clamp((now - actor.start) / actor.recede) : placed.x;
     if (actor.moving && p >= 1 && (actor.to < -150 || actor.to > W + 150)) return;
     const r = rng(9000 + actor.i * 7919 + frame * 31);
-    const jx = (r() - 0.5) * 3;
-    const jy = (r() - 0.5) * 2.4;
-    const jr = (r() - 0.5) * 0.012;
+    const jitter = track ? 0.22 : 1;
+    const jx = (r() - 0.5) * 3 * jitter;
+    const jy = (r() - 0.5) * 2.4 * jitter;
+    const jr = (r() - 0.5) * 0.012 * jitter;
     // A crowd walking away draws up the frame, closer together and smaller.
     const k = actor.recede ? clamp((now - actor.start) / actor.recede) : 0;
     const lane = k ? { y: actor.lane.y - 130 * k * actor.lane.s, s: actor.lane.s * (1 - 0.22 * k) } : actor.lane;
@@ -1379,7 +1393,7 @@ window.TEMPLATES.stopmotion = (T) => {
       g.drawImage(img, -width / 2, -height, width, height);
     }
     g.restore();
-    if (actor.action === "drive" && actor.moving && p > 0 && p < 1) {
+    if (!track && actor.action === "drive" && actor.moving && p > 0 && p < 1) {
       // Behind the direction of travel, whichever way the photograph itself faces.
       if (actor.flip) g.scale(-1, 1);
       speedLines(g, -width / 2 - 16, height);
@@ -1399,6 +1413,26 @@ window.TEMPLATES.stopmotion = (T) => {
     });
   }
 
+  // The near glass crosses fastest. Keep the middle pane clear for the aircraft.
+  function terminalWindow(offset) {
+    c.save();
+    c.translate(offset, 0);
+    for (const x of [12, W - 12]) {
+      c.fillStyle = "rgba(253,247,221,0.09)";
+      c.fill(poly([[x + 180, 0], [x + 360, 0], [x - 60, H], [x - 240, H]]));
+      piece(c, rect(x - 40, -20, 80, H + 40, 0), "#182431", 3);
+      c.fillStyle = "#35495b";
+      c.fillRect(x - 34, 0, 20, H);
+      c.fillStyle = "#8196a0";
+      c.fillRect(x - 34, 0, 3, H);
+      for (const y of [84, 110, 924, 950]) pin(c, [x + 12, y], 4);
+    }
+    c.restore();
+    piece(c, rect(-10, H - 50, W + 20, 62, 0), "#152332", 3);
+    c.fillStyle = "#536778";
+    c.fillRect(0, H - 49, W, 9);
+  }
+
   on((t) => {
     // Poses change only on the animation's own frames; the camera, travel and clouds glide.
     const frame = Math.floor(t * RATE + 1e-6);
@@ -1409,11 +1443,23 @@ window.TEMPLATES.stopmotion = (T) => {
     c.translate(W / 2, H * 0.62);
     c.scale(push, push);
     c.translate(-W / 2, -H * 0.62);
-    c.drawImage(back, 0, 0, W, H);
+    const progress = clamp(t / duration);
+    const offset = track ? (track === "left" ? 1 : -1) * (progress + ease(progress) - 1) : 0;
+    // Overscan by more than the far layer's full displacement at either end.
+    if (track) c.drawImage(back, -64 + offset * 56, -36, W + 128, H + 72);
+    else c.drawImage(back, 0, 0, W, H);
     for (const d of drifting.filter((d) => !d.near)) drift(c, d, t);
-    for (const actor of order) drawActor(c, actor, held, frame, t);
+    for (const actor of order) {
+      if (track) {
+        c.save();
+        c.translate(offset * 216 * actor.lane.s ** 2, 0);
+      }
+      drawActor(c, actor, held, frame, t);
+      if (track) c.restore();
+    }
     for (const d of drifting.filter((d) => d.near)) drift(c, d, t);
     c.restore();
+    if (track) terminalWindow(300 * offset);
   });
   footnote(visual.source);
 };

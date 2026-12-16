@@ -218,6 +218,8 @@ Drawn by `src/render/web/collage.js`, seeded from the scene's parameters. No out
   `scripts/render-samples.ts` (`stopmotion-collage`, `stopmotion-traffic`, `stopmotion-footage`,
   `stopmotion-footage-street`, `stopmotion-apron`, `stopmotion-sky-photo`, `stopmotion-terminal`;
   drawn: `stopmotion-sky`, `stopmotion-airport`).
+  For a tracking shot past terminal glass use `windowTrack` and a transparent aircraft photograph
+  printed as a neutral silhouette. See [local aviation previews](RENDERING.md#local-aviation-previews).
 - Charts and timelines sit on a clean sheet over the backdrop.
 - Newsprint is set from the documentary's own title, chapter and narration, never invented text.
 - A card may carry a photograph cut from footage the video already shows.
@@ -380,6 +382,8 @@ allows it. The `photo` template frames them with a focus point (`x`, `y`, 0 to 1
 | `compare` | two quantities as rows of icons |
 | `line` | a quantity over time, drawn left to right; `log: true` for exponential growth |
 | `race` | bar-chart race: ranked bars overtaking each other across steps |
+| `cutaway` | a schematic housing lifts from a circuit board and network ports on graph paper |
+| `relay` | a conceptual message fans out to two or three devices, with a persistent illustration label |
 | `network` | dots and links growing across a globe with continents, with a counting total |
 | `globe` | night globe with continents turning to named places, arcs between them; a link that flies sends an airliner along a raised arc, one flight at a time, with the camera following so the globe turns beneath it; neighbouring labels step aside |
 | `search` | a generic search box typing a query, ranked results appearing; never a real brand's interface |

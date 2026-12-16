@@ -515,7 +515,7 @@ export const TEMPLATES = {
     }),
   },
   stopmotion: {
-    version: 4,
+    version: 5,
     description: "Cut-out paper animation frame by frame: paper puppets walk, run, wave, point, cheer, shrug or hold up a sign; cars, buses, fuel trucks and bicycles pass; airliners taxi, stand or fly with a paper contrail; photo cut-outs, still or moving (cut from footage), walk, drive, fly, wave or pop in, alone or as a crowd with placards, over a drawn street, square, airport or sky, or a photograph printed in duotone",
     tags: ["collage", "people", "street", "stop-motion", "cut-out", "airport", "planes"],
     params: z.object({
@@ -526,6 +526,8 @@ export const TEMPLATES = {
       caption: text.max(60).optional(),
       /** A library photograph behind the cast, printed as a two-ink duotone. Left out, a drawn setting. */
       picture: still,
+      /** Track past a terminal window, with a separate camera displacement for each depth. */
+      windowTrack: z.enum(["left", "right"]).optional(),
       /**
        * The drawn setting without a photograph: a street, a civic square before a domed hall, an
        * airport's apron before its terminal and tower, or open sky with clouds drifting past.
@@ -562,8 +564,8 @@ export const TEMPLATES = {
             /** A flier's dashed paper contrail; on unless false. */
             trail: z.boolean().optional(),
             picture: still,
-            /** How a picture is printed: in colour, as black-and-white newsprint, or in the scene's two inks. */
-            print: z.enum(["colour", "mono", "duotone"]).optional(),
+            /** Silhouette uses only the alpha of a photographic cut-out, hiding all livery. */
+            print: z.enum(["colour", "mono", "duotone", "silhouette"]).optional(),
             /** A picture's height in pixels on the front lane. */
             height: z.number().min(80).max(1000).optional(),
             /** Mirror a picture, so a car photographed facing left can drive right. */
@@ -721,6 +723,33 @@ export const TEMPLATES = {
       /** A white logo needs a dark card. */
       card: z.enum(["light", "dark"]).default("light"),
       press,
+    }),
+  },
+  cutaway: {
+    version: 1,
+    description: "An exploded paper model of network equipment with three labelled layers",
+    tags: ["diagram", "equipment", "infrastructure"],
+    params: z.object({
+      cover: text.max(24),
+      board: text.max(24),
+      ports: text.max(24),
+      /** When to start lifting the case. */
+      cue: cue.optional(),
+    }),
+  },
+  relay: {
+    version: 1,
+    description: "Conceptual data flow from one source through a relay to multiple receivers",
+    tags: ["diagram", "network", "signal"],
+    params: z.object({
+      sender: text.max(22),
+      hub: text.max(22),
+      receivers: z.array(z.object({
+        label: text.max(22),
+        device: z.enum(["display", "phone", "desk"]),
+      })).min(2).max(3),
+      /** Launch of the first message. */
+      cue: cue.optional(),
     }),
   },
   conduit: {

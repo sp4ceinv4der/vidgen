@@ -64,6 +64,8 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
   logo: { picture, name: "A company", kicker: "Kicker", frame: "#2a6fdb", cue: 0 },
   brand: { picture, name: "A company", sub: "What it did", frame: "#2a6fdb", cue: 0 },
   mark: { style: "ring", box: [0.3, 0.25, 0.7, 0.75], outline: Array.from({ length: 24 }, (_, i): [number, number] => [0.5 + 0.2 * Math.cos((i / 24) * 6.283), 0.5 + 0.25 * Math.sin((i / 24) * 6.283)]), title: "The object", cue: 0 },
+  cutaway: { cover: "Enclosure", board: "Processor board", ports: "Connectors", cue: 1 },
+  relay: { sender: "Origin", hub: "Relay", receivers: [{ device: "phone", label: "App" }, { device: "display", label: "Board" }] },
   conduit: { mode: "branch", heading: "Where the signal goes", left: "One source", right: "Many receivers", before: "One link", after: "The route branches", cue: 1, source: "Illustration" },
   units: { heading: "A small fleet", total: 24, selected: 7, label: "ships in port", caption: "Each tile represents one ship.", source: "Example figures" },
   ledger: { look: "board", heading: "Departure board", rows: [{ label: "Northbound", detail: "On time", cue: 0 }, { label: "Southbound", detail: "Delayed", cue: 1 }], source: "Illustrative schedule" },
@@ -106,6 +108,13 @@ const examples: Record<Exclude<TemplateId, "clip">, object> = {
 const press = { masthead: "A test documentary", section: "A chapter", copy: "Words of the narration. ".repeat(20) };
 export const stress = (
   [
+    {
+      template: "stopmotion", picture, ground: "tarmac", windowTrack: "left",
+      actors: [{
+        kind: "picture", picture: { file: "content/images/web/imp-1969.png", credit: "Test credit", cutout: true },
+        action: "stand", height: 450, print: "silhouette", lane: "middle",
+      }],
+    },
     {
       template: "ledger", look: "paper", heading: "What would establish that a test took place?",
       rows: [
