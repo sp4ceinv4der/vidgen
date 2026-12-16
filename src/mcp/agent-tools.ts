@@ -18,7 +18,7 @@ import {
 import { cancel, dispatch, revise } from "../agents/requests.ts";
 import { blockedReason, openApprovals, orchestratorState, START_AGENTS } from "../agents/status.ts";
 import {
-  approvalFor, createTask, dependenciesOf, getTask, requestApproval, summarizeTask, TaskError, usageReport, type AgentTask,
+  approvalFor, createTask, dependenciesOf, getTask, requestApproval, summarizeTask, taskCompletion, TaskError, usageReport, type AgentTask,
 } from "../agents/store.ts";
 import { redact } from "./settings.ts";
 import { ACTION, DESTRUCTIVE_ACTION, READ_ONLY, ToolInputError, type Tool, type ToolContext } from "./types.ts";
@@ -220,7 +220,7 @@ export const AGENT_TOOLS: Tool[] = [
         const log = ctx.db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(messages).all().reverse();
         return {
           ...compact(ctx, task), goal: short(spec.goal, 300), profile: spec.profile ?? (task.kind === "implement" ? "edit_and_test" : "read_only"),
-          outcome: result?.outcome ?? null, commit: result?.commit ?? null, verification: result?.verification ?? null,
+          completion: taskCompletion(ctx.db, id), outcome: result?.outcome ?? null, commit: result?.commit ?? null, verification: result?.verification ?? null,
           billing: task.billing, branch: task.branch, requestedBy: task.requestedBy, reviewOf: task.reviewOf, parent: task.parentId,
           createdAt: new Date(task.createdAt).toISOString(), startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : null, finishedAt: task.finishedAt ? new Date(task.finishedAt).toISOString() : null,
           error: task.error ? redact(short(task.error, 300)) : null,
@@ -241,13 +241,13 @@ export const AGENT_TOOLS: Tool[] = [
       return guard(() => {
         const task = need(ctx, id);
         const result = task.result as TaskResult | null;
-        if (!result) return { id, status: task.status, available: false, blocked: blockedReason(ctx.db, task), reason: "No result yet. Poll get_task_status." };
+        if (!result) return { id, status: task.status, available: false, completion: taskCompletion(ctx.db, id), blocked: blockedReason(ctx.db, task), reason: "No result yet. Poll get_task_status." };
         const findings = result.review?.findings ?? [];
         const page = <T,>(list: T[]) => ({ items: list.slice(offset, offset + limit), total: list.length, nextOffset: offset + limit < list.length ? offset + limit : null });
         const f = page(findings);
         const files = page(result.filesChanged);
         return {
-          id, status: task.status, available: true, outcome: result.outcome, summary: redact(result.summary), tests: result.tests ?? null,
+          id, status: task.status, available: true, completion: taskCompletion(ctx.db, id), outcome: result.outcome, summary: redact(result.summary), tests: result.tests ?? null,
           commit: result.commit ?? null, verification: result.verification ?? null,
           review: result.review ? { verdict: result.review.verdict, findings: f.items.map((x) => ({ ...x, text: redact(x.text) })), findingsTotal: f.total, findingsNextOffset: f.nextOffset } : null,
           filesChanged: files.items, filesTotal: files.total, filesNextOffset: files.nextOffset,

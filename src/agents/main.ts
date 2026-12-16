@@ -40,7 +40,9 @@ log(`Workers: ${config.maxConcurrency} (change in settings), paid fallback: off$
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { log("Stopping; running tasks resume on the next start."); stop.abort(); });
 
-const orchestrator = new Orchestrator({ db, dataDir, repoRoot, adapters, queue: new JobQueue(db), log });
+const orchestrator = new Orchestrator({ db, dataDir, repoRoot, adapters, queue: new JobQueue(db), log,
+  macosNotifications: process.env.FLIBUSTIER_MACOS_NOTIFICATIONS === "1",
+});
 await orchestrator.refreshAvailability();
 managed?.ready();
 await orchestrator.run(managed?.stop.signal ?? stop.signal);

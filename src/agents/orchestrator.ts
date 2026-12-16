@@ -1,3 +1,4 @@
+import { deliverCompletions } from "./notifications.ts";
 // Runs agent tasks. Tasks live in SQLite; execution leases, retries and cancellation come from the existing
 // job queue (type "agent.task"), so a stopped orchestrator loses nothing: on restart expired leases return to
 // the queue and a task found `running` continues in its own worktree.
@@ -21,7 +22,7 @@ import type { AgentId, ArtifactRef, TaskResult, TaskSpec } from "./protocol.ts";
 import { isTerminal } from "./protocol.ts";
 import { route } from "./router.ts";
 import {
-  addMessage, createTask, finishTask, getTask, isApproved, readiness, recordUsage, requestApproval, transition, updateTask, type AgentTask, type Requester,
+  addMessage, createTask, finishTask, getTask, isApproved, readiness, recordUsage, reconcileCompletions, requestApproval, transition, updateTask, type AgentTask, type Requester,
 } from "./store.ts";
 import { PROTECTED } from "./protect.ts";
 import { AGENT_JOB, cancel, CRASH_ALLOWANCE, dispatch, revise } from "./requests.ts";
@@ -41,6 +42,7 @@ export interface OrchestratorOptions {
   pollMs?: number;
   cancelPollMs?: number;
   log?: (line: string) => void;
+  macosNotifications?: boolean;
 }
 
 export class Orchestrator {
@@ -50,7 +52,7 @@ export class Orchestrator {
   private active = 0;
 
   constructor(options: OrchestratorOptions) {
-    this.o = { pollMs: 1_000, cancelPollMs: 1_000, log: () => {}, ...options };
+    this.o = { pollMs: 1_000, cancelPollMs: 1_000, macosNotifications: false, log: () => {}, ...options };
   }
 
   private get db() { return this.o.db; }
@@ -90,6 +92,7 @@ export class Orchestrator {
         addMessage(this.db, task.id, "router", to, job.lastError ?? `Job ${job.status}`);
       }
     }
+    reconcileCompletions(this.db);
     this.writeHeartbeat();
   }
 
@@ -128,7 +131,10 @@ export class Orchestrator {
     };
     const sweeper = async () => {
       while (!signal.aborted) {
-        try { this.sweep(); } catch (error) { this.o.log(`sweep: ${(error as Error).message}`); }
+        try {
+          this.sweep();
+          await deliverCompletions(this.db, this.o.macosNotifications && !getAgentsConfig(this.db).emergencyStop);
+        } catch (error) { this.o.log(`sweep: ${(error as Error).message}`); }
         await sleep(this.o.pollMs * 2).catch(() => {});
       }
     };

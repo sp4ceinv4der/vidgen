@@ -58,9 +58,9 @@ export function agentsCommands(program: Command) {
       messages: db.select().from(agentMessages).where(eq(agentMessages.taskId, id)).orderBy(desc(agentMessages.id)).limit(30).all().reverse().map((m) => `${m.actor}: ${m.type} ${m.body}`),
       approvals: db.select().from(agentApprovals).where(eq(agentApprovals.taskId, id)).all().map((a) => `${a.action}: ${a.status}`) };
   }));
-  group.command("verify <id> <commit>").description("Owner approval to verify a reviewed Codex commit in an offline container")
-    .requiredOption("--image <id>", "Trusted local verifier image ID (sha256:...)")
-    .action((id: string, commit: string, { image }: { image: string }) => run((db) =>
+  group.command("verify <id> <commit>").description("Owner approval to verify a reviewed Codex commit in an isolated local worktree")
+    .option("--image <id>", "Trusted local verifier image ID (sha256:...)")
+    .action((id: string, commit: string, { image }: { image?: string }) => run((db) =>
       verifyTask(db, approvedRepo(getAgentsConfig(db)), id, commit, image)));
   group.command("usage").description("Measured and estimated usage by agent").action(() => run((db) => usageReport(db)));
   group.command("config").description("Show routing, models, limits and switches").action(() => run((db) => getAgentsConfig(db)));

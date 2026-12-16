@@ -103,29 +103,48 @@ From the trusted studio checkout, with its normal task database selected, the
 owner approves the reviewed commit by running:
 
 ```sh
-npm run cli -- agents verify TASK_ID FULL_COMMIT_SHA --image sha256:LOCAL_IMAGE_ID
+npm run cli -- agents verify TASK_ID FULL_COMMIT_SHA
 ```
 
-Use a trusted, preloaded Linux Docker image with Node 24+, `sh`, `tar`, `cmp`,
-Git and FFmpeg. Provision Linux dependencies from the reviewed lockfile in
-`/opt/verification/node_modules` and place that lockfile at
-`/opt/verification/package-lock.json`. For integration coverage, provision
-Kokoro models and Playwright Chromium in `/opt/verification/models` and
-`/opt/verification/browsers`. Image preparation is an owner prerequisite.
-The runner uses the default local Docker socket and never pulls or installs
-anything. The image should contain no credentials or production data.
+Native verification uses Node 24+ and the studio checkout's installed
+`node_modules`. The checkout's lockfile must match the verified commit.
+Provision dependencies, FFmpeg, Kokoro models and Playwright Chromium in advance
+for integration coverage. Set `DOCUMENTARY_MODEL_DIR` and
+`PLAYWRIGHT_BROWSERS_PATH` to local cache directories if needed. The verifier
+does not install dependencies.
 
-The runner exports the recorded commit from Git and mounts only that snapshot
-read-only. Each check starts a fresh container with networking disabled,
-its own temporary home and data directories, and a fixed environment.
-It invokes the two TypeScript checks and the Node test suite directly to avoid
-package lifecycle scripts. The owner reviews the code because the test suite
-executes repository code inside the container. Commits changing Git archive
-attributes, or containing protected paths or submodules, are blocked.
+The runner checks out only the recorded commit in a temporary detached Git
+worktree. It uses a small environment allowlist and a temporary home, temp and
+data directory. It invokes both TypeScript checks and the Node TAP suite directly
+without package lifecycle scripts. **Native verification is not a security
+sandbox.** Reviewed code runs with the owner's filesystem and network permissions
+and can reach shared dependencies. Review the full diff before invoking it.
+Commits changing archive attributes or containing protected paths, symlinks or
+submodules are blocked.
 
-The latest result records the commit, verifier image ID, timestamp, command
-statuses and exit codes. Both checks must pass for verification to pass.
-Recognized loopback, Chromium, and missing local dependency errors are reported as blocked
-when all failing TAP entries match. Unknown failures remain failures.
-MCP exposes verification through `get_task_status` and `get_task_result`.
-The owner command records results without merging or launching the studio.
+The optional legacy Docker backend is selected with
+`--image sha256:LOCAL_IMAGE_ID`. It requires a trusted preloaded Linux image with
+Node 24+, sh, tar, cmp, Git and FFmpeg. Place matching dependencies and lockfile in
+`/opt/verification`, with provisioned models and browsers in its `models` and
+`browsers` directories. Docker uses a read-only Git archive and disables container
+networking and pulls.
+
+The latest result records the exact commit, backend, timestamps, check statuses
+and exit codes. Both checks must pass. Known loopback, Chromium and local
+dependency errors are blocked when every failing TAP entry matches a recognized
+restriction. MCP shows verification in `get_task_status` and `get_task_result`.
+Owner verification records results independently of merge approval.
+
+### Task completion events
+
+Succeeded, failed and cancelled tasks get a durable `task-completed:<task-id>`
+event. The orchestrator reconciles missing events from terminal tasks on startup
+and subsequent sweeps. The existing MCP task status and result calls show the
+event ID, finish time and delivery status.
+
+Set `FLIBUSTIER_MACOS_NOTIFICATIONS=1` in the orchestrator's startup environment
+to enable local macOS notifications. The notification contains only the terminal
+status and a short task ID. Delivery is best effort and a failed notification
+does not affect the task. The delivery record is claimed before invoking macOS.
+If the process stops mid-delivery, the event stays marked `attempted` and is
+never resent. With notifications disabled, the sweep records `disabled`.

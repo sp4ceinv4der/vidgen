@@ -2,7 +2,7 @@
 // approvals, limits, cancellation, emergency stop, restart recovery and the studio's approval routes.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -17,7 +17,8 @@ import { decideApproval } from "../src/agents/decide.ts";
 import { AGENT_JOB, createReviewedChange, Orchestrator } from "../src/agents/orchestrator.ts";
 import { taskSpec, type AgentId } from "../src/agents/protocol.ts";
 import { route } from "../src/agents/router.ts";
-import { createTask, getTask, listTasks, transition, usageReport, type AgentTask } from "../src/agents/store.ts";
+import { createTask, getTask, listTasks, reconcileCompletions, taskCompletion, transition, usageReport, type AgentTask } from "../src/agents/store.ts";
+import { deliverCompletions } from "../src/agents/notifications.ts";
 import { verifyTask } from "../src/agents/verify.ts";
 import { AGENT_TOOLS } from "../src/mcp/agent-tools.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
@@ -299,10 +300,9 @@ test("blocked Codex work retains its commit and diff and exposes owner verificat
   assert.equal(result.artifacts[0]?.kind, "diff");
   assert.equal(result.verification, undefined);
 
-  const image = `sha256:${"a".repeat(64)}`;
-  await assert.rejects(verifyTask(w.db, w.root, task.id, "b".repeat(40), image), /exact recorded commit/);
-  // Attribute changes block export before Docker can run.
-  const verification = await verifyTask(w.db, w.root, task.id, result.commit!, image);
+  await assert.rejects(verifyTask(w.db, w.root, task.id, "b".repeat(40)), /exact recorded commit/);
+  // Attribute changes block checkout.
+  const verification = await verifyTask(w.db, w.root, task.id, result.commit!);
   assert.equal(verification.status, "blocked");
   assert.deepEqual(verification.checks.map((check) => check.status), ["blocked", "blocked"]);
   for (const name of ["get_task_status", "get_task_result"]) {
@@ -310,6 +310,64 @@ test("blocked Codex work retains its commit and diff and exposes owner verificat
     const report = await tool.run({ db: w.db, dataDir: w.dataDir, root: w.root, planning: {} as never }, { task: task.id });
     assert.deepEqual((report as { verification: unknown }).verification, verification);
   }
+});
+
+test("native verification checks the detached commit with isolated runtime directories", async (t) => {
+  const w = world(t, { "codex-cli": { edit: (cwd) => {
+    mkdirSync(path.join(cwd, "tests"));
+    writeFileSync(path.join(cwd, "tests", "native.test.ts"), `
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      import { test } from "node:test";
+      test("isolated", () => {
+        assert.equal(readFileSync("feature.txt", "utf8"), "reviewed");
+        assert.equal(process.env.VERIFICATION_FIXTURE, undefined);
+        assert.notEqual(process.env.HOME, process.cwd());
+        assert.notEqual(process.env.HOME, process.env.DOCUMENTARY_DATA_DIR);
+      });
+    `);
+    writeFileSync(path.join(cwd, "feature.txt"), "reviewed");
+  } } });
+  writeFileSync(path.join(w.root, "package-lock.json"), "{}");
+  w.git("add", "package-lock.json");
+  w.git("commit", "-m", "Verification lockfile");
+  const deps = path.join(w.root, "node_modules", "typescript", "bin");
+  mkdirSync(deps, { recursive: true });
+  writeFileSync(path.join(deps, "tsc"), 'if (process.env.VERIFICATION_FIXTURE) process.exit(1);');
+  const task = createTask(w.db, { title: "native checks", kind: "implement", spec: spec() }, "ui");
+  w.orchestrator.dispatchTask(task.id);
+  assert.ok(await until(w, finished(w, task.id)));
+  const result = getTask(w.db, task.id)!.result as import("../src/agents/protocol.ts").TaskResult;
+  writeFileSync(path.join(w.root, "feature.txt"), "dirty");
+  const previous = process.env.VERIFICATION_FIXTURE;
+  process.env.VERIFICATION_FIXTURE = "fixture";
+  try {
+    const verification = await verifyTask(w.db, w.root, task.id, result.commit!);
+    assert.equal(verification.backend, "native");
+    assert.equal(verification.status, "passed");
+    assert.deepEqual(verification.checks.map((check) => check.exitCode), [0, 0]);
+    assert.doesNotMatch(w.git("worktree", "list"), /flibustier-verify-/);
+    assert.equal(readFileSync(path.join(w.root, "feature.txt"), "utf8"), "dirty");
+  } finally {
+    if (previous === undefined) delete process.env.VERIFICATION_FIXTURE;
+    else process.env.VERIFICATION_FIXTURE = previous;
+  }
+});
+
+test("completion events reconcile once and retain delivery status", async (t) => {
+  const w = world(t);
+  const task = createTask(w.db, { title: "completion", kind: "research", spec: spec() }, "ui");
+  transition(w.db, task.id, "created", "cancelled");
+  const original = taskCompletion(w.db, task.id)!;
+  assert.equal(original.status, "cancelled");
+  w.db.delete(agentMessages).where(eq(agentMessages.taskId, task.id)).run();
+  reconcileCompletions(w.db);
+  reconcileCompletions(w.db);
+  assert.deepEqual(taskCompletion(w.db, task.id), original);
+  await deliverCompletions(w.db, false);
+  reconcileCompletions(w.db);
+  assert.deepEqual(taskCompletion(w.db, task.id), { ...original, delivery: "disabled" });
+  assert.equal(w.db.select().from(agentMessages).where(eq(agentMessages.taskId, task.id)).all().length, 1);
 });
 
 test("agents get only tracked files: ignored and untracked files in the repository are absent from the worktree", async (t) => {

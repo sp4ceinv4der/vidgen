@@ -43,7 +43,7 @@ export const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   failed: [],
   cancelled: [],
 };
-export const isTerminal = (status: TaskStatus) => TRANSITIONS[status].length === 0;
+export const isTerminal = (status: TaskStatus): status is "succeeded" | "failed" | "cancelled" => TRANSITIONS[status].length === 0;
 
 /** A path inside the repository: relative, forward slashes, no parent segments, no drive letters. */
 export const repoPath = z
@@ -127,11 +127,14 @@ const verificationCheck = z.object({
   status: z.enum(["passed", "failed", "blocked"]),
   note: z.string(),
   exitCode: z.number().nullable(),
+  durationMs: z.number().nonnegative().optional(),
 });
 
 export const verificationResult = z.object({
   commit: z.string(),
-  image: z.string(),
+  image: z.string().optional(),
+  backend: z.enum(["native", "docker"]).optional(),
+  startedAt: z.number().optional(),
   finishedAt: z.number(),
   status: z.enum(["passed", "failed", "blocked"]),
   checks: z.array(verificationCheck),

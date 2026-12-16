@@ -79,25 +79,80 @@ export function readiness(db: Db, id: string): "ready" | "waiting" | "blocked" {
   return deps.every((d) => d.status === "succeeded") ? "ready" : "waiting";
 }
 
+const COMPLETION = "task_completed";
+type Delivery = "pending" | "disabled" | "attempted" | "delivered" | "failed";
+type Completion = {
+  id: string;
+  status: "succeeded" | "failed" | "cancelled";
+  finishedAt: number;
+  delivery: Delivery;
+};
+
+const completionRows = (db: Db, taskId: string) =>
+  and(eq(agentMessages.taskId, taskId), eq(agentMessages.type, COMPLETION));
+
+export function taskCompletion(db: Db, taskId: string): Completion | null {
+  const row = db.select().from(agentMessages).where(completionRows(db, taskId)).get();
+  return row ? JSON.parse(row.body) as Completion : null;
+}
+
+function recordCompletion(db: Db, task: AgentTask) {
+  if (!isTerminal(task.status)) return;
+  const event: Completion = {
+    id: `task-completed:${task.id}`, status: task.status, finishedAt: task.finishedAt ?? task.updatedAt, delivery: "pending",
+  };
+  db.insert(agentMessages).values({
+    taskId: task.id, actor: "router", type: COMPLETION, body: JSON.stringify(event), createdAt: event.finishedAt,
+  }).run();
+}
+
+export function reconcileCompletions(db: Db) {
+  db.transaction(() => {
+    const missing = db.select().from(agentTasks).where(and(
+      inArray(agentTasks.status, ["succeeded", "failed", "cancelled"]),
+      sql`not exists (select 1 from ${agentMessages} where ${agentMessages.taskId} = ${agentTasks.id} and ${agentMessages.type} = ${COMPLETION})`,
+    )).all();
+    for (const task of missing) recordCompletion(db, task);
+  }, { behavior: "immediate" });
+}
+
+export function pendingCompletions(db: Db) {
+  return db.select({ taskId: agentMessages.taskId, body: agentMessages.body }).from(agentMessages)
+    .where(and(eq(agentMessages.type, COMPLETION), sql`json_extract(${agentMessages.body}, '$.delivery') = 'pending'`))
+    .orderBy(asc(agentMessages.id)).limit(20).all()
+    .map(({ taskId, body }) => ({ taskId, event: JSON.parse(body) as Completion }));
+}
+
+export function setCompletionDelivery(db: Db, taskId: string, from: Delivery, to: Delivery): boolean {
+  return db.update(agentMessages).set({ body: sql`json_set(${agentMessages.body}, '$.delivery', ${to})` })
+    .where(and(completionRows(db, taskId), sql`json_extract(${agentMessages.body}, '$.delivery') = ${from}`)).run().changes > 0;
+}
+
 /** Moves a task along the state machine. Returns undefined if another process moved it first. */
 export function transition(db: Db, id: string, from: TaskStatus, to: TaskStatus, patch: Partial<Pick<AgentTask, "agent" | "model" | "billing" | "jobId" | "sessionId" | "worktreePath" | "branch" | "baseCommit" | "error">> = {}): AgentTask | undefined {
   if (!TRANSITIONS[from].includes(to)) throw new TaskError(`A ${from} task cannot become ${to}.`);
   const t = now();
-  return db.update(agentTasks).set({
-    ...patch, status: to, updatedAt: t,
-    ...(to === "running" && { startedAt: t }),
-    ...(isTerminal(to) && { finishedAt: t }),
-  }).where(and(eq(agentTasks.id, id), eq(agentTasks.status, from))).returning().get();
+  return db.transaction(() => {
+    const task = db.update(agentTasks).set({
+      ...patch, status: to, updatedAt: t,
+      ...(to === "running" && { startedAt: t }),
+      ...(isTerminal(to) && { finishedAt: t }),
+    }).where(and(eq(agentTasks.id, id), eq(agentTasks.status, from))).returning().get();
+    if (task) recordCompletion(db, task);
+    return task;
+  }, { behavior: "immediate" });
 }
 
 export function finishTask(db: Db, id: string, from: TaskStatus, to: "succeeded" | "failed" | "awaiting_approval", result: TaskResult): AgentTask | undefined {
   const checked = taskResult.parse(result);
-  const task = transition(db, id, from, to);
-  if (task) {
-    db.update(agentTasks).set({ result: checked }).where(eq(agentTasks.id, id)).run();
-    addMessage(db, id, task.agent ?? "agent", "result", checked.summary);
-  }
-  return task && { ...task, result: checked };
+  return db.transaction(() => {
+    const task = transition(db, id, from, to);
+    if (task) {
+      db.update(agentTasks).set({ result: checked }).where(eq(agentTasks.id, id)).run();
+      addMessage(db, id, task.agent ?? "agent", "result", checked.summary);
+    }
+    return task && { ...task, result: checked };
+  }, { behavior: "immediate" });
 }
 
 /** Compact view for requesters: no spec body beyond the goal, no result prose beyond its summary. */
