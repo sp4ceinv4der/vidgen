@@ -97,7 +97,7 @@ function reach(roots: string[]): string[] {
   roots.forEach(visit);
   return [...seen].map((f) => path.relative(ROOT_DIR, f).split(path.sep).join("/"));
 }
-const FORBIDDEN = ["src/agents/decide.ts", "src/agents/config-write.ts", "src/agents/orchestrator.ts", "src/agents/main.ts", "src/agents/cli.ts", "src/agents/worktree.ts", "src/agents/verify.ts", "src/server/ai-routes.ts"];
+const FORBIDDEN = ["src/agents/handoff.ts", "src/scriptwriting/import.ts", "src/agents/decide.ts", "src/agents/config-write.ts", "src/agents/orchestrator.ts", "src/agents/main.ts", "src/agents/cli.ts", "src/agents/worktree.ts", "src/agents/verify.ts", "src/server/ai-routes.ts"];
 
 test("MCP code cannot reach the code that grants approvals, writes configuration, or runs agents (import graph)", () => {
   const dir = path.join(ROOT_DIR, "src", "mcp");

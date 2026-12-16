@@ -35,7 +35,7 @@ import {
   chooseCandidate,
   DEFAULT_VOICE,
   latestPlan,
-  PLAN_JOB,
+  PLAN_TYPES,
   planEstimate,
   retryPlan,
   searchScene,
@@ -279,7 +279,7 @@ export function studioRoutes(server: FastifyInstance, planning: PlanningDeps): v
   server.post(`${API}/projects/:id/scenes/cancel`, async (request) => {
     const { id } = project(request.params);
     const plan = latestPlan(planning, id);
-    if (!plan || plan.job.type !== PLAN_JOB || !queue.cancel(plan.jobId)) throw new Error("No scenes are being planned");
+    if (!plan || !PLAN_TYPES.includes(plan.job.type) || !queue.cancel(plan.jobId)) throw new Error("No scenes are being planned");
     return { id };
   });
 

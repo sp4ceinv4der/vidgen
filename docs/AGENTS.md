@@ -189,3 +189,139 @@ MCP `create_task` accepts an effort override. `dispatch_task` can return
 `get_task_status` shows blocking reasons, the confirmed SHA and resolved
 effort, and usage reports group by model and effort. Only the local owner CLI
 can confirm a merged baseline.
+
+## Production handoff v1
+
+A `video` agent works in its detached, read-only checkout. It returns a single
+`handoff` object in a successful report. The orchestrator validates the proposal,
+saves normalized JSON in the studio artifact store and returns a `file` reference
+marked `production-handoff-v1`. A report without this reference has no importable
+plan. The agent never selects a file path, project, voice, provider or command.
+
+### Activate and prepare
+
+After owner review and integration, use the trusted checkout with Node 24+,
+installed dependencies and the same studio data directory for all processes.
+No database migration or new connector tool is needed. Check outstanding work
+before restarting because workers resume queued jobs. For managed processes run
+`npm run studio:restart -- studio`, then `npm run studio:restart -- agents` and
+`npm run studio:restart -- mcp`. For manual processes stop the previous instances
+and run `npm run ui`, `npm run agents` and `npm run mcp` in separate terminals.
+Use only one set of workers. Refresh the MCP connector for updated descriptions.
+
+With agent actions enabled, call `create_task` with `kind: "video"`,
+`agent: "codex-cli"`, a title, and a goal requesting a **production handoff**
+based on supplied evidence. Name tracked evidence in `files`. Use `dispatch_task`
+and approve dispatch locally in AI Workspace. Poll `get_task_status`, then use
+`get_task_result` for the artifact UUID and `get_task_artifact` for redacted slices.
+An explicit subscription CLI pin works without changing routing defaults.
+The owner's equivalent local request is
+
+```sh
+npm run cli -- agents create --kind video --agent codex-cli --title "TITLE" --goal "Prepare a production handoff from the supplied evidence" --file RELATIVE_BRIEF_PATH --dispatch
+npm run cli -- agents show TASK_ID
+```
+
+### Report format
+
+Print the exact JSON Schema for the **value** of `handoff` without opening a
+database by running `node src/cli.ts agents handoff-schema`. The source is
+[src/planning/handoff.ts](../src/planning/handoff.ts). A minimal complete report
+for illustration follows.
+
+```json
+{
+  "outcome": "done",
+  "summary": "A single illustrative counting scene.",
+  "handoff": {
+    "version": 1,
+    "title": "Counting",
+    "topic": "A worked example",
+    "summary": "An illustration of doubling.",
+    "facts": [],
+    "chapters": [{
+      "title": "A pair",
+      "scenes": [{
+        "title": "Doubling",
+        "text": "Start with 2 dots. Double them to get 4.",
+        "facts": [],
+        "transition": "fade",
+        "visual": {
+          "template": "bars",
+          "heading": "Doubling",
+          "unit": "dots",
+          "bars": [
+            { "label": "Before", "value": 2, "cue": 0 },
+            { "label": "After", "value": 4, "cue": 1 }
+          ]
+        }
+      }]
+    }]
+  }
+}
+```
+
+All handoff objects reject unknown keys. Text is trimmed, nonempty and single
+line. Numbers in parentheses below are maximum string lengths. The normalized
+handoff is limited to 1,000,000 UTF-8 bytes.
+
+- Require integer literal `version` 1, `title` (200), `topic` (500), `summary`
+  (2000), `facts` (0–500 entries) and `chapters` (1–20 entries).
+- A fact has unique `id` matching `^[A-Za-z0-9_-]{1,40}$`, `kind` drawn from
+  `fact|estimate|interpretation|disputed|hypothesis|speculation`, `statement`
+  (1000), `source` (500) and optional `quote` (1000). Cite supplied evidence
+  only. Every fact must be referenced. Sources are plain references. The
+  importer fetches nothing and leaves source verification outstanding.
+- Each chapter has `title` (200) and 1–100 `scenes`. Each scene has `title` (80),
+  `text` (900), `facts` (0–20 known IDs), `transition` from `fade|dip|wipe|lay`
+  and `visual`. Each text becomes one ordered script paragraph. Studio sentence
+  splitting supplies its narration. Keep it short enough for a single shot.
+- A visual has `template` and exactly the fields in the matching row. The
+  planner checks claimed figures against that paragraph and its cited statements.
+
+| Template | Fields |
+| --- | --- |
+| `title` | `title` (80), optional `subtitle` (100) |
+| `kinetic` | `lines` of 1–3 objects with `text` (80) |
+| `flow` | `heading` (60), `stops` of 2–6 objects with `label` (26) and `icon` from the schema's ICONS enum |
+| `bars` | `heading` (60), `unit` (30), `bars` of 2–6 objects with `label` (30), positive numeric `value` up to 10¹⁵ and integer `cue` indexing a spoken sentence in this scene from zero |
+
+### Local review and production
+
+1. In the trusted checkout run `npm run cli -- agents preview-handoff ARTIFACT_UUID`.
+   Review the complete script, claims, references and visuals there. Use the
+   displayed digest only if you approve this exact import. To decline, leave it
+   unimported or request a revised task.
+2. Run `npm run cli -- agents import-handoff ARTIFACT_UUID --approve FULL_SHA256`.
+   The CLI rechecks task provenance, file integrity and schema. It creates a
+   fresh project with draft v1 and stages the scenes in one transaction.
+   Identical submissions are rejected by digest even after project deletion.
+   The output and the `handoff_imported` entry in `get_task_status` identify the project.
+3. Review the new project's Script page. Check references independently and
+   handle outstanding warnings before **Approve this script**. This queues
+   `scenes.import` for that exact version with local `af_heart` speech at speed 1.
+   The job loads scenes only. It skips model planning and footage search.
+   Editing creates a new version that needs its own plan. The normal plan
+   button can replace scenes and incur charges.
+4. Choose **Continue to scenes**, inspect visuals and add any licensed media
+   through the studio. Paid clips retain their normal budget and approval steps.
+   Choose **Produce video** to queue `production.run` through the existing
+   `POST /api/v1/projects/:id/produce` route. Use `get_project_overview` with
+   the project UUID for plan and production job status and the latest render ID,
+   `get_scene_timeline` for the plan and `get_video_quality_report` for render QC.
+   A previous render can remain visible during a new job. Watch the actual file
+   locally and check captions, credits, missing sources and disclosures before
+   final approval. Publication remains manual.
+
+### Offline verification
+
+Run these commands in the reviewed checkout. The handoff tests use temporary
+databases, fake adapters and in-process HTTP requests. They stop at a queued
+render and use a fixture record to test render reads.
+
+```sh
+npm run typecheck
+node --test tests/handoff.test.ts
+node --test --test-name-pattern="^MCP code cannot reach" tests/agents-mcp.test.ts
+git diff --check
+```

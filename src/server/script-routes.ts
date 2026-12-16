@@ -2,6 +2,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { startStagedPlan } from "../planning/engine.ts";
 import { aiCalls, researchSources, scriptChapters, scriptVersions } from "../db/schema.ts";
 import {
   cancelScript,
@@ -120,7 +121,10 @@ export function scriptRoutes(server: FastifyInstance, dataDir: string, scripts: 
   server.post(`${API}/projects/:id/script/approve`, async (request) => {
     const id = projectId(request.params);
     const { version, acknowledged } = versionBody.parse(request.body);
-    approveVersion(llm, id, version, acknowledged);
+    db.transaction(() => {
+      const versionId = approveVersion(llm, id, version, acknowledged);
+      startStagedPlan(llm, scripts.queue, id, versionId);
+    }, { behavior: "immediate" });
     return { id };
   });
 

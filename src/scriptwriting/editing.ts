@@ -128,7 +128,7 @@ export function addVersion(
  * The owner's approval, which production requires. Claims not checked, or found wanting, have
  * to be acknowledged first.
  */
-export function approveVersion(llm: LlmDeps, projectId: string, version: number, acknowledged = false): void {
+export function approveVersion(llm: LlmDeps, projectId: string, version: number, acknowledged = false): string {
   const { db } = llm;
   const latest = versionsOf(db, projectId)[0];
   if (!latest || latest.version !== version) throw new Error("Only the latest version can be approved");
@@ -140,4 +140,5 @@ export function approveVersion(llm: LlmDeps, projectId: string, version: number,
     throw new Error(`${parts.filter(Boolean).join(" and ")}. Confirm that you approve it anyway.`);
   }
   db.update(scriptVersions).set({ status: "approved" }).where(eq(scriptVersions.id, latest.id)).run();
+  return latest.id;
 }

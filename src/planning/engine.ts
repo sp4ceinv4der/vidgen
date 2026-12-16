@@ -2,9 +2,11 @@
 // each chapter is divided into scenes, then each footage scene is narrated (to know how long it
 // lasts), searched for in the libraries, and judged. Where nothing is good enough, a generated
 // clip is only suggested; sending it is the owner's decision (see clips.ts).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
-import { aiCalls, generations, plannedScenes, projects, scenePlans } from "../db/schema.ts";
+import { aiCalls, generations, plannedScenes, projects, scenePlans, settings } from "../db/schema.ts";
+import type { JobQueue } from "../jobs/queue.ts";
+import { importReceiptKey, stagedPlanKey, validateHandoff } from "./handoff.ts";
 import { NonRetryableError, type JobHandler, type JobResult } from "../jobs/worker.ts";
 import { fetchPreview, importStock } from "../media/stock.ts";
 import { addMedia, listMedia, mediaReference, type Media } from "../media/library.ts";
@@ -48,6 +50,8 @@ import { imagePath } from "../render/page.ts";
 import { checkVisual, clip, FIGURES, textCard } from "./visuals.ts";
 
 export const PLAN_JOB = "scenes.plan";
+export const IMPORT_PLAN_JOB = "scenes.import";
+export const PLAN_TYPES = [PLAN_JOB, IMPORT_PLAN_JOB];
 export const DEFAULT_VOICE: Voice = { id: "af_heart", speed: 1 };
 
 const LIMITS = { plan: 24_000, judge: 8_000 };
@@ -100,14 +104,25 @@ export function planEstimate(llm: LlmDeps, chapters: number, wordCount: number):
 }
 
 export function startPlan(deps: PlanningDeps, projectId: string, voice: Voice = DEFAULT_VOICE) {
-  const { queue } = deps.production;
-  const version = versionsOf(deps.llm.db, projectId)[0];
+  return enqueuePlan(deps.llm, deps.production.queue, projectId, voice, PLAN_JOB);
+}
+
+/** Only an exact approved version can consume its staged plan, once. Called inside the approval transaction. */
+export function startStagedPlan(llm: LlmDeps, queue: JobQueue, projectId: string, versionId: string) {
+  const { db } = llm;
+  if (!db.select({ key: settings.key }).from(settings).where(eq(settings.key, stagedPlanKey(versionId))).get()) return;
+  if (db.select().from(scenePlans).where(eq(scenePlans.projectId, projectId)).get()) return;
+  return enqueuePlan(llm, queue, projectId, DEFAULT_VOICE, IMPORT_PLAN_JOB);
+}
+
+function enqueuePlan(llm: LlmDeps, queue: JobQueue, projectId: string, voice: Voice, type: typeof PLAN_JOB | typeof IMPORT_PLAN_JOB) {
+  const version = versionsOf(llm.db, projectId)[0];
   if (!version || version.status !== "approved") throw new Error("Approve the script before planning its scenes");
-  if (queue.pending([PLAN_JOB], projectId) > 0) throw new Error("The scenes are already being planned");
+  if (queue.pending(PLAN_TYPES, projectId) > 0) throw new Error("The scenes are already being planned");
   const id = randomUUID();
-  deps.llm.db.transaction(() => {
-    const job = queue.enqueue(PLAN_JOB, { projectId, planId: id }, { maxAttempts: 6 });
-    deps.llm.db
+  llm.db.transaction(() => {
+    const job = queue.enqueue(type, { projectId, planId: id }, { maxAttempts: 6 });
+    llm.db
       .insert(scenePlans)
       .values({ id, projectId, versionId: version.id, jobId: job.id, voice, createdAt: Date.now() })
       .run();
@@ -434,13 +449,17 @@ async function planChapter(
     if (spoken) scene.spoken = spoken.slice(next, next + scene.sentences.length);
     next += scene.sentences.length;
   }
+  savePlannedChapter(db, plan.id, index, scenes);
+}
+
+function savePlannedChapter(db: LlmDeps["db"], planId: string, index: number, scenes: SceneData[]) {
   db.transaction(() => {
     scenes.forEach((data, n) => {
       db.insert(plannedScenes)
-        .values({ id: randomUUID(), planId: plan.id, position: index * 1000 + n, key: `c${index + 1}-s${n + 1}`, data })
+        .values({ id: randomUUID(), planId, position: index * 1000 + n, key: `c${index + 1}-s${n + 1}`, data })
         .run();
     });
-    db.update(scenePlans).set({ chaptersPlanned: index + 1 }).where(eq(scenePlans.id, plan.id)).run();
+    db.update(scenePlans).set({ chaptersPlanned: index + 1 }).where(eq(scenePlans.id, planId)).run();
   });
 }
 
@@ -646,8 +665,45 @@ async function fillScene(
   saveScene(deps, row.id, { ...data, note: notes.join(" ") || undefined });
 }
 
+// Staged jobs never enter the model, library placement or stock-search steps, even on recovery.
+function applyStagedPlan(deps: PlanningDeps, plan: NonNullable<ReturnType<typeof latestPlan>>) {
+  const { db } = deps.llm;
+  db.transaction(() => {
+    const version = versionsOf(db, plan.projectId)[0];
+    if (version?.id !== plan.versionId || version.status !== "approved") {
+      throw new NonRetryableError("Staged plan no longer matches the latest approved script");
+    }
+    // All chapters commit together. The worker may have stopped before acknowledging success.
+    if (plan.chaptersPlanned > 0) return;
+    const key = stagedPlanKey(version.id);
+    const staged = db.select().from(settings).where(eq(settings.key, key)).get();
+    if (!staged) throw new NonRetryableError("Missing staged scene plan");
+    const digest = createHash("sha256").update(JSON.stringify(staged.value)).digest("hex");
+    const receipt = db.select().from(settings).where(eq(settings.key, importReceiptKey(digest))).get();
+    if ((receipt?.value as { versionId?: string } | undefined)?.versionId !== version.id) {
+      throw new NonRetryableError("Staged plan differs from the owner-approved artifact");
+    }
+    const { handoff, scenes } = validateHandoff(staged.value);
+    const chapters = chaptersOf(deps, version.id);
+    if (chapters.length !== scenes.length || chapters.some((chapter, i) =>
+      chapter.title !== handoff.chapters[i]!.title || chapter.paragraphs.length !== scenes[i]!.length ||
+      chapter.paragraphs.some((p, j) => p.text !== handoff.chapters[i]!.scenes[j]!.text))) {
+      throw new NonRetryableError("Staged narration differs from the approved script");
+    }
+    scenes.forEach((chapter, index) => savePlannedChapter(db, plan.id, index, chapter));
+    db.delete(settings).where(eq(settings.key, key)).run();
+  }, { behavior: "immediate" });
+}
+
 export function planningHandlers(deps: PlanningDeps): Record<string, JobHandler> {
   return {
+    [IMPORT_PLAN_JOB]: async ({ job, cancelRequested }) => {
+      if (cancelRequested) return { status: "cancelled" };
+      const { projectId } = job.payload as { projectId: string };
+      const plan = latestPlan(deps, projectId);
+      if (plan?.jobId === job.id) applyStagedPlan(deps, plan);
+      return { status: "done" };
+    },
     [PLAN_JOB]: async ({ job, signal, cancelRequested }): Promise<JobResult> => {
       if (cancelRequested) return { status: "cancelled" };
       const { projectId } = job.payload as { projectId: string };

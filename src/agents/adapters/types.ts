@@ -1,13 +1,14 @@
 // The contract every worker adapter (CLI or API) fulfils. An adapter runs ONE turn-sequence for one task
 // inside a directory it is given, and reports back in protocol types. It never decides routing, retries,
 // fallback to another provider or approvals; the orchestrator does.
+import type { Handoff } from "../../planning/handoff.ts";
 import type { AgentId, Billing, TaskKind, TaskResult, TaskSpec, Usage } from "../protocol.ts";
 
 export interface RunRequest {
   taskId: string;
   kind: TaskKind;
   spec: TaskSpec;
-  /** Absolute directory the agent works in: a task worktree for coding, the repository root for read-only work. */
+  /** Absolute task worktree directory. Read-only tasks use a detached checkout. */
   cwd: string;
   /** Model name from configuration; empty or undefined means the tool's own default. */
   model?: string;
@@ -22,8 +23,8 @@ export interface RunRequest {
   signal?: AbortSignal;
 }
 
-/** Agent-reported part of a result. Files changed and artifacts are measured from git by the orchestrator. */
-export type AgentReport = Omit<TaskResult, "filesChanged" | "artifacts">;
+/** Agent-reported part of a result. Only the orchestrator records files, artifacts and commit metadata. */
+export type AgentReport = Omit<TaskResult, "filesChanged" | "artifacts" | "commit" | "verification"> & { handoff?: Handoff };
 
 export interface RunOutcome {
   report: AgentReport;

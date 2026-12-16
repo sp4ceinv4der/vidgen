@@ -5,16 +5,17 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
-  aiCalls, animationUsages, generations, projects, renders, scriptChapters, scriptVersions, ytPackages, ytReports, ytVideos,
+  aiCalls, animationUsages, generations, jobs, projects, renders, scriptChapters, scriptVersions, ytPackages, ytReports, ytVideos,
 } from "../db/schema.ts";
 import { listAnimations } from "../library/animations.ts";
 import { documentaryCost } from "../planning/cost.ts";
 import { latestPlan, type PlanningDeps } from "../planning/engine.ts";
 import { getBudgetSettings, getVideoSettings, monthlySpend } from "../pricing/budget.ts";
+import { PRODUCTION_JOB } from "../production/pipeline.ts";
 import type { Finding } from "../production/quality.ts";
 import { projectSummaries } from "../server/queries.ts";
 import { WORDS_PER_MINUTE } from "../scriptwriting/model.ts";
@@ -117,11 +118,15 @@ const READ_TOOLS: Tool[] = [
       const summary = summaries.find((s) => s.id === found.id)!;
       const version = db.select().from(scriptVersions).where(eq(scriptVersions.projectId, found.id)).orderBy(desc(scriptVersions.version)).get();
       const plan = latestPlan(planning, found.id);
+      const production = db.select({ jobId: jobs.id, status: jobs.status }).from(jobs)
+        .where(and(eq(jobs.type, PRODUCTION_JOB), sql`json_extract(${jobs.payload}, '$.projectId') = ${found.id}`))
+        .orderBy(desc(jobs.updatedAt)).get();
       const render = db.select().from(renders).where(eq(renders.projectId, found.id)).orderBy(desc(renders.createdAt)).get();
       return {
         ...header, id: found.id, title: found.title, topic: found.topic, state: summary.state,
         script: version ? { version: version.version, status: version.status, words: version.wordCount, minutes: round(version.wordCount / WORDS_PER_MINUTE), model: version.model } : null,
-        plan: plan ? { scenes: plan.scenes.length, status: plan.job.status, stale: plan.versionId !== version?.id } : null,
+        production: production ?? null,
+        plan: plan ? { jobId: plan.jobId, scenes: plan.scenes.length, status: plan.job.status, stale: plan.versionId !== version?.id } : null,
         render: render ? { id: render.id, seconds: round(render.durationSeconds), size: `${render.width}x${render.height}@${render.fps}`, at: new Date(render.createdAt).toISOString() } : null,
         nextTools: ["get_video_script", "get_scene_timeline", "get_production_costs", "get_video_quality_report"],
       };
@@ -249,6 +254,8 @@ const READ_TOOLS: Tool[] = [
       const found = findProject(db, project);
       const plan = latestPlan(planning, found.id);
       if (!plan) return { project: found.title, available: false, reason: "No scene plan yet. Approve the script and plan scenes first." };
+      const version = db.select({ id: scriptVersions.id }).from(scriptVersions)
+        .where(eq(scriptVersions.projectId, found.id)).orderBy(desc(scriptVersions.version)).get();
       let at = 0;
       const rows = plan.scenes.map(({ key, data }, i) => {
         const start = at;
@@ -258,7 +265,7 @@ const READ_TOOLS: Tool[] = [
       const templates = new Map<string, number>();
       for (const { data } of plan.scenes) templates.set(data.visual.template, (templates.get(data.visual.template) ?? 0) + 1);
       return {
-        project: found.title, scenes: rows.length, measuredScenes: plan.scenes.filter((s) => s.data.seconds != null).length, totalSeconds: round(at), stale: false,
+        project: found.title, scenes: rows.length, measuredScenes: plan.scenes.filter((s) => s.data.seconds != null).length, totalSeconds: round(at), stale: plan.versionId !== version?.id,
         templates: Object.fromEntries([...templates].sort((a, b) => b[1] - a[1])),
         columns: ["n", "key", "startSec", "sec", "template", "source", "overlay", "chapter", "title"], rows: rows.slice(from - 1, from - 1 + limit),
         more: Math.max(0, rows.length - (from - 1 + limit)),

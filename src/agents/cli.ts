@@ -1,16 +1,18 @@
 import type { Command } from "commander";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
 import { openDatabase, type Db } from "../db/client.ts";
 import { agentApprovals, agentMessages } from "../db/schema.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { resolveDataDir } from "../paths.ts";
-import { eq } from "drizzle-orm";
+import { handoffSchema } from "../planning/handoff.ts";
 import { REASONING_EFFORTS } from "./adapters/codex-cli.ts";
 import { getAgentsConfig } from "./config.ts";
 import { setAgentsConfig } from "./config-write.ts";
 import { createReviewedChange, Orchestrator } from "./orchestrator.ts";
 import { agentId, complexity, reasoningEffort, taskKind, taskSpec, type TaskKind } from "./protocol.ts";
 import { createTask, getTask, listTasks, summarizeTask, usageReport } from "./store.ts";
+import { previewHandoff, importHandoff } from "./handoff.ts";
 import { verifyTask } from "./verify.ts";
 import { approveMergedBaseline } from "./baseline.ts";
 import { approvedRepo } from "./worktree.ts";
@@ -34,7 +36,7 @@ export function agentsCommands(program: Command) {
     taskSpec.parse({ goal: o.goal, acceptance: o.accept ?? [], files: o.file ?? [], notes: o.notes ?? "", ...(o.base && { baseRef: o.base }) });
 
   group.command("create").description("Create a task (not started until dispatched)")
-    .requiredOption("--title <text>").requiredOption("--goal <text>").option("--kind <kind>", "implement|review|research|summarize", "implement")
+    .requiredOption("--title <text>").requiredOption("--goal <text>").option("--kind <kind>", "implement|review|research|summarize|video", "implement")
     .option("--accept <criterion>", "Acceptance criterion (repeatable)", collect).option("--file <path>", "Starting file (repeatable)", collect)
     .option("--depends-on <id>", "Prerequisite task (repeatable)", collect)
     .option("--agent <id>").option("--model <id>").option("--effort <level>")
@@ -52,6 +54,13 @@ export function agentsCommands(program: Command) {
       if (o.dispatch) { orch.dispatchTask(implement.id); orch.dispatchTask(review.id); }
       return { implement: implement.id, review: review.id, dispatched: !!o.dispatch };
     }));
+  group.command("handoff-schema").description("Print the JSON Schema for the video report handoff field")
+    .action(() => console.log(JSON.stringify(z.toJSONSchema(handoffSchema, { io: "input" }), null, 2)));
+  group.command("preview-handoff <artifact>").description("Validate and display the exact script, scenes and digest for local review")
+    .action((artifact: string) => run((db) => previewHandoff(db, dir, artifact)));
+  group.command("import-handoff <artifact>").description("Import a reviewed handoff as a new draft project")
+    .requiredOption("--approve <sha256>", "Full digest from preview-handoff")
+    .action((artifact: string, options: { approve: string }) => run((db) => importHandoff(db, dir, artifact, options.approve)));
   group.command("dispatch <id>").action((id: string) => run((_db, orch) => orch.dispatchTask(id)));
   group.command("baseline <id> <commit>").description("Confirm a verified merged baseline for a dependent task")
     .action((id: string, commit: string) => run((db) => approveMergedBaseline(db, approvedRepo(getAgentsConfig(db)), id, commit)));

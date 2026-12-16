@@ -4,13 +4,14 @@ import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { z, ZodError } from "zod";
 import { eq, inArray } from "drizzle-orm";
-import { aiCalls, assets, generations, jobs, media, projects } from "../db/schema.ts";
+import { aiCalls, assets, generations, jobs, media, projects, scriptVersions, settings } from "../db/schema.ts";
 import { projectRelativePath, ROOT_DIR, toAbsolute } from "../paths.ts";
 import { API } from "./contract.ts";
 import { jobUpdatesAfter, lastEventId, projectSummaries } from "./queries.ts";
 import { settingsRoutes } from "./settings-routes.ts";
 import { scriptRoutes } from "./script-routes.ts";
 import type { ScriptDeps } from "../scriptwriting/engine.ts";
+import { stagedPlanKey } from "../planning/handoff.ts";
 import type { PlanningDeps } from "../planning/engine.ts";
 import { studioRoutes } from "./studio-routes.ts";
 import { overview } from "../youtube/insights.ts";
@@ -114,6 +115,9 @@ export function buildServer(options: {
       if (ids.length) db.update(media).set({ generationId: null }).where(inArray(media.generationId, ids)).run();
       db.delete(assets).where(eq(assets.projectId, id)).run();
       db.delete(generations).where(eq(generations.projectId, id)).run();
+      // An unapproved import can still have a staged script. Keep only its duplicate-prevention receipt.
+      const versions = db.select({ id: scriptVersions.id }).from(scriptVersions).where(eq(scriptVersions.projectId, id)).all();
+      if (versions.length) db.delete(settings).where(inArray(settings.key, versions.map((v) => stagedPlanKey(v.id)))).run();
       db.delete(projects).where(eq(projects.id, id)).run();
     });
     rmSync(toAbsolute(dataDir, projectRelativePath(id)), { recursive: true, force: true });

@@ -43,7 +43,7 @@ export function route({ config, task, available, author, paidApproved }: RouteIn
     // Availability and review preference must never promote a Claude fallback.
     if (entry.agent === "claude-cli" && list[0]?.agent !== entry.agent) continue;
     const s = settings(entry.agent);
-    if (!s?.enabled) continue;
+    if (!s?.enabled || (task.kind === "video" && s.billing !== "subscription")) continue;
     const model = task.model ?? entry.model ?? s.model;
     const configuredEffort = task.effort ?? entry.effort ?? s.options.reasoningEffort ?? "low";
     const effort = entry.agent === "codex-cli" ? reasoningEffort.safeParse(configuredEffort) : undefined;

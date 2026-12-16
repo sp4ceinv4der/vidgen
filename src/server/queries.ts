@@ -3,7 +3,7 @@ import type { Db } from "../db/client.ts";
 import { jobEvents, jobs, projects, renders, scenePlans, scenes, scriptVersions } from "../db/schema.ts";
 import type { Job } from "../jobs/queue.ts";
 import { PRODUCTION_JOB, PRODUCTION_TYPES } from "../production/pipeline.ts";
-import { PLAN_JOB } from "../planning/engine.ts";
+import { PLAN_TYPES } from "../planning/engine.ts";
 import { SCRIPT_JOB } from "../scriptwriting/engine.ts";
 import type { JobUpdate, ProjectState, ProjectSummary } from "./contract.ts";
 
@@ -14,13 +14,13 @@ const projectOf = (payload: unknown) => (payload as { projectId?: string } | nul
  * unfinished. Scripts are written by the interface itself, so a queued one is being written.
  */
 function projectState(own: Job[], hasVideo: boolean, hasWords: boolean, now: number): ProjectState {
-  const latestOf = (type: string) => own.filter((j) => j.type === type).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const latestOf = (...types: string[]) => own.filter((j) => types.includes(j.type)).sort((a, b) => b.createdAt - a.createdAt)[0];
   if (own.some((j) => PRODUCTION_TYPES.includes(j.type) && j.status === "running" && (j.leaseExpiresAt ?? 0) > now)) {
     return "producing";
   }
   const script = latestOf(SCRIPT_JOB);
   if (script?.status === "queued" || script?.status === "running") return "writing";
-  const planning = latestOf(PLAN_JOB);
+  const planning = latestOf(...PLAN_TYPES);
   if (planning?.status === "queued" || planning?.status === "running") return "planning";
   const production = latestOf(PRODUCTION_JOB);
   if (production?.status === "failed") return "failed";

@@ -123,7 +123,7 @@ export const AGENT_TOOLS: Tool[] = [
   },
   {
     name: "create_task", group: "agents", title: "Create task", annotations: ACTION,
-    description: "Create (not start) a task for an agent: implement (edits code in an isolated git worktree), review (independent, sees only the diff), research or summarize (read-only). Give a goal and checkable acceptance criteria; name files the agent should start from instead of pasting code. You may pin a provider (agent) and model and choose an execution profile; otherwise the owner's routing rules apply. Repeating an identical request returns the existing task. Then call dispatch_task. Coding tasks need the owner's approval before they run.",
+    description: "Create (not start) a task for an agent: implement (edits code in an isolated git worktree), review (independent, sees only the diff), research, summarize or video (read-only). For production planning, request a video handoff with a subscription CLI. Only the local owner can import it. Give a goal and checkable acceptance criteria; name files the agent should start from instead of pasting code. You may pin a provider (agent) and model and choose an execution profile; otherwise the owner's routing rules apply. Repeating an identical request returns the existing task. Then call dispatch_task. Coding and video tasks need the owner's approval before they run.",
     input: {
       title: z.string().min(1).max(120), kind: taskKind, goal: z.string().min(1).max(2000),
       acceptance: z.array(z.string().min(1).max(300)).max(20).default([]).describe("Checkable statements the result is judged against."),
@@ -255,7 +255,9 @@ export const AGENT_TOOLS: Tool[] = [
           review: result.review ? { verdict: result.review.verdict, findings: f.items.map((x) => ({ ...x, text: redact(x.text) })), findingsTotal: f.total, findingsNextOffset: f.nextOffset } : null,
           filesChanged: files.items, filesTotal: files.total, filesNextOffset: files.nextOffset,
           artifacts: result.artifacts, followUps: result.followUps.map(redact), branch: task.branch,
-          note: "A branch is never merged by an assistant. The owner reviews and merges in the studio.",
+          note: task.kind === "video"
+            ? "Only the local owner may import a production handoff. After import, get_task_status logs the new project ID as handoff_imported."
+            : "A branch is never merged by an assistant. The owner reviews and merges in the studio.",
         };
       });
     },
@@ -329,7 +331,7 @@ export const AGENT_TOOLS: Tool[] = [
   },
   {
     name: "get_task_artifact", group: "agents", title: "Task artifact", annotations: READ_ONLY,
-    description: "Read an artifact (diff, test report, log, summary) by the id listed in a task result, in slices. Keys and tokens are redacted.",
+    description: "Read an artifact (diff, test report, log, summary, video handoff) by the id listed in a task result, in slices. Keys and tokens are redacted.",
     input: { artifact: z.string().regex(/^[0-9a-f-]{36}$/), offset: z.number().int().min(0).default(0), maxChars: z.number().int().min(500).max(20_000).default(8_000) },
     run(ctx, { artifact, offset = 0, maxChars = 8_000 }: { artifact: string; offset?: number; maxChars?: number }) {
       return guard(() => {

@@ -15,7 +15,8 @@ import { agentApprovals, agentArtifacts, agentMessages, agentSessions, agentTask
 import { NonRetryableError, Worker, type JobContext, type JobResult } from "../jobs/worker.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import { AdapterError, type AgentAdapter } from "./adapters/types.ts";
-import { readArtifact, saveArtifact } from "./artifacts.ts";
+import { validateHandoff } from "../planning/handoff.ts";
+import { HANDOFF_NOTE, readArtifact, saveArtifact } from "./artifacts.ts";
 import { getAgentsConfig } from "./config.ts";
 import { setAgentsConfig } from "./config-write.ts";
 import type { AgentId, ArtifactRef, TaskResult, TaskSpec } from "./protocol.ts";
@@ -235,6 +236,9 @@ export class Orchestrator {
     const { candidate } = decision;
     const adapter = this.o.adapters[candidate.agent]!;
 
+    if (task.kind === "video" && (candidate.billing !== "subscription" || adapter.billing !== "subscription")) {
+      return this.giveUp(task, ctx, "Video tasks require a subscription adapter.");
+    }
     if (task.status === "queued") {
       const moved = transition(this.db, taskId, "queued", "running", { agent: candidate.agent, model: candidate.model, effort: candidate.effort, billing: candidate.billing });
       if (!moved) return { status: "done" };
@@ -287,10 +291,19 @@ export class Orchestrator {
       }
       if (outcome.denied.length) addMessage(this.db, taskId, candidate.agent, "tools_denied", `Refused tools: ${outcome.denied.join(", ")}`);
 
-      // Facts about the change come from git, not from what the agent says.
+      // Keep the task result small. Only the orchestrator may issue artifact references.
       let files: string[] = [];
       const artifacts: ArtifactRef[] = [];
-      let report = outcome.report;
+      const { handoff, ...summary } = outcome.report;
+      let report = summary;
+      if (task.kind === "video" && report.outcome === "done" && handoff !== undefined) {
+        try {
+          const validated = validateHandoff(handoff);
+          artifacts.push(saveArtifact(this.db, this.o.dataDir, taskId, "file", JSON.stringify(validated.handoff), HANDOFF_NOTE));
+        } catch (error) {
+          report = { ...report, outcome: "blocked", summary: `Cannot save production handoff: ${(error as Error).message}`.slice(0, 1500) };
+        }
+      }
       let commit: string | undefined;
       if (coding) {
         files = await changedFiles(worktree, baseCommit);

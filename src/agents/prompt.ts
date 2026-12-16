@@ -10,7 +10,7 @@ const ROLE: Record<TaskKind, string> = {
   review: "Review the change independently. You did not write it. Judge it only against the acceptance criteria, correctness, and the rules in CLAUDE.md. Do not edit files. Report findings, each with a severity.",
   research: "Investigate and answer from the repository. Do not edit files. Cite file paths.",
   summarize: "Summarize for another agent that has no context. Do not edit files. Be brief and factual.",
-  video: "Work on the video-production task described. Do not publish, upload or spend money.",
+  video: "Work read-only. For a production handoff, include the handoff object described in docs/AGENTS.md in your structured report. Each scene supplies one script paragraph. Cite only supplied or repository evidence. Never invent sources. Do not run production, publish, upload or spend money.",
 };
 
 export function buildPrompt(kind: TaskKind, spec: TaskSpec, attachment?: { label: string; text: string }, codexVerification = false): string {
@@ -24,7 +24,9 @@ export function buildPrompt(kind: TaskKind, spec: TaskSpec, attachment?: { label
         ? "Continue editing and run feasible focused checks when baseline checks hit environmental restrictions. Preserve your changes for review. Report passing checks, genuine failures and environmental blocks separately. Leave exact-commit verification to the owner."
         : 'If something blocks you, stop and report outcome "blocked" with the reason instead of working around it.'),
   );
-  parts.push("Finish with the structured report only: outcome, a summary under 1,000 characters, tests run (if any), and follow-ups.");
+  parts.push(kind === "video"
+    ? "Finish with the structured report only. Include handoff for a completed production proposal, along with outcome and a short summary."
+    : "Finish with the structured report only: outcome, a summary under 1,000 characters, tests run (if any), and follow-ups.");
   const head = parts.join("\n\n");
   if (!attachment) return head;
   const budgetChars = Math.max(0, spec.limits.contextTokens * 4 - head.length);
