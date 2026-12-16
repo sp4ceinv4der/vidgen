@@ -51,7 +51,10 @@ export function blockedReason(db: Db, task: AgentTask, state = orchestratorState
       if (state.emergencyStop) return "Emergency stop is on.";
       const ready = readiness(db, task.id);
       if (ready === "blocked") return "A prerequisite task failed or was cancelled.";
-      if (ready === "waiting") return "Waiting for prerequisite completion.";
+      if (ready === "waiting") {
+        const open = dependenciesOf(db, task.id).filter((d) => d.status !== "succeeded");
+        return `Waiting for ${open.length} prerequisite task${open.length === 1 ? "" : "s"}: ${open.map((d) => d.id.slice(0, 8)).join(", ")}`;
+      }
       if (codeDependencies(db, task).length && !(task.spec as TaskSpec).mergedBase) return "Waiting for the owner to confirm a verified merged baseline.";
       return state.running ? "Waiting for dispatch reconciliation." : `Start the orchestrator with: ${START_AGENTS}`;
     }
