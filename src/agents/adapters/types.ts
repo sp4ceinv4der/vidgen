@@ -15,6 +15,8 @@ export interface RunRequest {
   resumeSessionId?: string;
   /** Diff or other reference text to put in the prompt (reviews). Trimmed to the context budget. */
   attachment?: { label: string; text: string };
+  /** Adapter-specific settings from configuration (for example Codex `reasoningEffort`). Validated by the adapter. */
+  options?: Record<string, string>;
   timeoutMs: number;
   maxTurns: number;
   signal?: AbortSignal;

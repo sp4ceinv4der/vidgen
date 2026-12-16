@@ -245,7 +245,7 @@ export class Orchestrator {
 
     try {
       const outcome = await adapter.run({
-        taskId, kind: task.kind, spec, cwd: worktree, model: candidate.model || undefined,
+        taskId, kind: task.kind, spec, cwd: worktree, model: candidate.model || undefined, options: config.agents[candidate.agent]?.options,
         resumeSessionId: session && session.agent === candidate.agent ? session.externalId ?? undefined : undefined,
         attachment, timeoutMs: spec.limits.timeoutSec * 1_000, maxTurns: spec.limits.maxTurns, signal: abort.signal,
       });

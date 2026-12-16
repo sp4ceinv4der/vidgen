@@ -38,6 +38,8 @@ export interface RunProcessOptions {
   timeoutMs: number;
   signal?: AbortSignal;
   maxStdout?: number;
+  /** Called with each stdout chunk as it arrives, for adapters that parse a JSONL stream incrementally. */
+  onStdout?: (chunk: string) => void;
 }
 export interface ProcessResult { code: number | null; stdout: string; stderr: string }
 
@@ -57,6 +59,7 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk;
+      options.onStdout?.(chunk);
       if (stdout.length > limit) stop(new AdapterError("bad_output", "Output exceeded the size limit."));
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4_000); });

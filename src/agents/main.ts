@@ -4,6 +4,7 @@ import { openDatabase } from "../db/client.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { resolveDataDir } from "../paths.ts";
 import { ClaudeCliAdapter } from "./adapters/claude-cli.ts";
+import { CodexCliAdapter } from "./adapters/codex-cli.ts";
 import type { AgentAdapter } from "./adapters/types.ts";
 import { getAgentsConfig } from "./config.ts";
 import { Orchestrator } from "./orchestrator.ts";
@@ -16,7 +17,7 @@ const config = getAgentsConfig(db);
 const repoRoot = approvedRepo(config);
 
 // Add an adapter here when it exists. Only the ones listed are ever considered by the router.
-const adapters: Partial<Record<AgentId, AgentAdapter>> = { "claude-cli": new ClaudeCliAdapter() };
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { "claude-cli": new ClaudeCliAdapter(), "codex-cli": new CodexCliAdapter() };
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 for (const [id, adapter] of Object.entries(adapters)) {

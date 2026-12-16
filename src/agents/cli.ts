@@ -5,6 +5,7 @@ import { agentApprovals, agentMessages } from "../db/schema.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { resolveDataDir } from "../paths.ts";
 import { eq } from "drizzle-orm";
+import { REASONING_EFFORTS } from "./adapters/codex-cli.ts";
 import { getAgentsConfig } from "./config.ts";
 import { setAgentsConfig } from "./config-write.ts";
 import { createReviewedChange, Orchestrator } from "./orchestrator.ts";
@@ -59,14 +60,24 @@ export function agentsCommands(program: Command) {
   group.command("usage").description("Measured and estimated usage by agent").action(() => run((db) => usageReport(db)));
   group.command("config").description("Show routing, models, limits and switches").action(() => run((db) => getAgentsConfig(db)));
   group.command("model <agent> [model]").description("Set the model an agent uses (empty = the tool's own default); also --enable/--disable")
-    .option("--enable").option("--disable")
-    .action((agent: string, model: string | undefined, o: { enable?: boolean; disable?: boolean }) => run((db) => {
+    .option("--enable").option("--disable").option("--effort <level>", "reasoning effort (Codex): minimal, low, medium, high, xhigh")
+    .action((agent: string, model: string | undefined, o: { enable?: boolean; disable?: boolean; effort?: string }) => run((db) => {
       const id = agentId.parse(agent);
       const config = getAgentsConfig(db);
       const entry = config.agents[id];
       if (!entry) throw new Error(`No settings for ${id}.`);
-      const next = { ...entry, ...(model !== undefined && { model }), ...(o.enable && { enabled: true }), ...(o.disable && { enabled: false }) };
+      if (o.effort !== undefined && !(REASONING_EFFORTS as readonly string[]).includes(o.effort)) throw new Error(`Effort must be one of ${REASONING_EFFORTS.join(", ")}.`);
+      const next = { ...entry, ...(o.effort && { options: { ...entry.options, reasoningEffort: o.effort } }), ...(model !== undefined && { model }), ...(o.enable && { enabled: true }), ...(o.disable && { enabled: false }) };
       return setAgentsConfig(db, { agents: { ...config.agents, [id]: next } }).agents[id];
+    }));
+  group.command("prefer <kind> <agents...>").description("Set the order agents are tried for a kind, e.g. `prefer implement codex-cli claude-cli`")
+    .action((kind: string, agents: string[]) => run((db) => {
+      const k = taskKind.parse(kind);
+      const config = getAgentsConfig(db);
+      const rule = { kind: k, prefer: agents.map((a) => ({ agent: agentId.parse(a), model: config.agents[agentId.parse(a)]?.model || undefined })) };
+      // Replace the plain rule for this kind; rules that narrow by complexity are left alone.
+      const routing = [...config.routing.filter((r) => r.kind !== k || r.complexity), rule];
+      return setAgentsConfig(db, { routing }).routing.filter((r) => r.kind === k);
     }));
   group.command("stop").description("Emergency stop: kill running agents, start nothing").action(() => run((_db, orch) => { orch.emergencyStop(); return { emergencyStop: true }; }));
   group.command("resume").description("Clear the emergency stop").action(() => run((_db, orch) => { orch.resume(); return { emergencyStop: false }; }));

@@ -1,7 +1,7 @@
-# Agent orchestration (phases 0–4: protocol, Claude adapter, orchestrator, MCP tools)
+# Agent orchestration (phases 0–5: protocol, Claude and Codex adapters, orchestrator, MCP tools)
 
 Status: protocol, schema, store, Claude CLI adapter, worktrees, artifacts and the orchestrator exist.
-Not yet: Codex adapter (the account has no credits), API adapters, the full agents UI (the AI Workspace page has the
+Codex adapter: `src/agents/adapters/codex-cli.ts` (see "Codex" below). Not yet: API adapters, the full agents UI (the AI Workspace page has the
 approval list, emergency stop and orchestrator state only). MCP tools: see `docs/MCP.md` ("Agent tools", "Restart and refresh").
 
 ## Run it
@@ -66,6 +66,27 @@ requests a merge. A dependency that fails or is cancelled fails its dependants w
   (`costBasis: "list"`, so a list-price equivalent, not a charge) and `permission_denials`.
   `--resume <session_id>` continued the same session. `--json-schema` gives structured output.
 - Codex: `codex exec <prompt> --json --sandbox workspace-write -o <file>` with stdin closed emits JSONL
-  (`thread.started`, `turn.failed`). `codex exec resume` exists. A model turn could not be tested: the
-  ChatGPT workspace answered "out of credits".
+  (`thread.started`, `turn.failed`). `codex exec resume` exists. Phase 0 could not test a model turn ("out of
+  credits"); the account works since phase 5.
 - Both ran with `ANTHROPIC_*`/`OPENAI_*` variables removed; neither had any set. Adapters must keep stripping them.
+
+## Codex (phase 5)
+
+Adapter `codex-cli`, subscription billing, signed in with the owner's ChatGPT account (`codex login status`
+must say ChatGPT; an API-key login is refused). It never reads `~/.codex/auth.json`, and `OPENAI_*`/`CODEX_*_KEY`
+variables are removed from the child's environment.
+
+- Command: `codex exec [resume <thread>] --json --skip-git-repo-check --ignore-user-config -c sandbox_mode=… -c approval_policy="never" -c model_reasoning_effort=… [-m model] -`
+  with the prompt on stdin, run in the task worktree. The user's `config.toml` is ignored so it cannot widen the sandbox.
+- Profiles: `read_only` → `read-only`; `edit` and `edit_and_test` → `workspace-write` with network off. Codex has
+  no command allow-list, so unlike Claude `edit_and_test` is not "these commands only": it is "writes inside the
+  worktree only, no network". Non-implement kinds (including `video`) are always `read-only`.
+- Approvals: policy `never`, so Codex refuses what the sandbox forbids instead of asking. The bypass flag is never passed.
+- JSONL is parsed as it arrives: `thread.started` → session id (used for `resume`), the last `agent_message` is the
+  report (a JSON object checked against the same schema as Claude's; anything else is `blocked`), `turn.completed`
+  usage is summed (`measured`; input excludes the cached part, which is stored separately; no price, `costBasis: none`).
+  `turn.failed`/`error` become `limit` (credits, usage limit, 429), `auth` or `crash`. None retry.
+- Settings: `npm run cli -- agents model codex-cli gpt-… --effort high` (effort: minimal, low, medium, high, xhigh; default
+  medium, because the owner's own config says high); `npm run cli -- agents prefer implement codex-cli claude-cli`
+  (also `review`, `research`, `summarize`). A single task can pin `agent: "codex-cli"` in `create_task`.
+- Tests: `tests/agents-codex.test.ts` with `tests/fixtures/fake-codex.mjs` (no network, no allowance).
